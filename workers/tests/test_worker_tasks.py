@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import Base
-from app.models import Instance, Job, User
+from app.models import Instance, Job, UsageRecord, User
 from app.services.cache_service import instances_cache_key
 from tests.conftest import FakeCache, FakeProvisioner
 from worker.tasks import (
@@ -98,3 +98,8 @@ def test_worker_full_instance_lifecycle_and_failure_handling(worker_db: Session)
     assert instance.status == "terminated"
     assert instance.terminated_at is not None
     assert instance.container_id not in provisioner.containers
+
+    # Launch + start should have created 2 closed UsageRecord intervals.
+    usage_rows = list(worker_db.query(UsageRecord).all())
+    assert len(usage_rows) == 2
+    assert all(row.ended_at is not None for row in usage_rows)

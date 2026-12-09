@@ -7,7 +7,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,10 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db, get_read_db
-from app.routers import auth, instances, jobs, storage
+from app.routers import auth, billing, instances, jobs, storage
 from app.schemas import ErrorResponse
 from app.services.cache_service import CacheBackend, get_cache
 from app.services.job_queue import warm_up_job_queue
+from app.services.metrics import record_http_metric, render_prometheus_metrics
 
 settings = get_settings()
 
@@ -50,12 +51,14 @@ app = FastAPI(
 
 @app.middleware("http")
 async def request_id_logging_middleware(request: Request, call_next):
-    """Attach a unique X-Request-ID to every request/response and log structured timing."""
+    """Attach a unique X-Request-ID, log structured timing, and record Prometheus metrics."""
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     started = time.perf_counter()
     response = await call_next(request)
-    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    duration_seconds = time.perf_counter() - started
+    duration_ms = round(duration_seconds * 1000, 2)
     response.headers["X-Request-ID"] = request_id
+    record_http_metric(request.method, request.url.path, response.status_code, duration_seconds)
     logger.info(
         "request_id=%s method=%s path=%s status=%s duration_ms=%s replica=%s",
         request_id,
@@ -138,10 +141,18 @@ def readyz(
     )
 
 
+@app.get("/metrics", include_in_schema=False)
+def metrics(read_db: Session = Depends(get_read_db)) -> Response:
+    """Prometheus scrape endpoint."""
+    payload, content_type = render_prometheus_metrics(read_db)
+    return Response(content=payload, media_type=content_type)
+
+
 app.include_router(auth.router)
 app.include_router(instances.router)
 app.include_router(jobs.router)
 app.include_router(storage.router)
+app.include_router(billing.router)
 
 # Serve the minimal dashboard directly from FastAPI so every API replica is identical.
 _dashboard_path = Path(settings.dashboard_dir)

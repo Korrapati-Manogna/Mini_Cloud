@@ -109,3 +109,26 @@ class Job(Base):
 
     owner: Mapped["User"] = relationship(back_populates="jobs")
     instance: Mapped["Instance | None"] = relationship(back_populates="jobs")
+
+
+class UsageRecord(Base):
+    """Metering interval recording when an instance started and stopped running."""
+
+    __tablename__ = "usage_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    instance_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("instances.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    instance_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    instance_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

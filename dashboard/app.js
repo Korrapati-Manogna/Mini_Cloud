@@ -20,6 +20,10 @@ const storageQuotaBadge = document.getElementById("storage-quota-badge");
 const storageRefreshBtn = document.getElementById("storage-refresh-btn");
 const uploadForm = document.getElementById("upload-form");
 const objectsBody = document.getElementById("objects-body");
+const billingSummaryBadge = document.getElementById("billing-summary-badge");
+const billingRefreshBtn = document.getElementById("billing-refresh-btn");
+const billingCsvBtn = document.getElementById("billing-csv-btn");
+const billingBody = document.getElementById("billing-body");
 
 function showAlert(message, type = "ok") {
   alertBox.textContent = message;
@@ -405,6 +409,61 @@ uploadForm.addEventListener("submit", async (e) => {
   }
 });
 
+async function loadBilling() {
+  const res = await apiFetch("/billing/usage");
+  if (!res.ok) return;
+  const data = await res.json();
+  billingSummaryBadge.textContent = `Month: ${data.month} | Total Runtime: ${data.total_seconds.toFixed(1)}s | Estimated Cost: $${data.total_cost_usd.toFixed(6)}`;
+  billingBody.innerHTML = "";
+  if (!data.by_instance.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.className = "empty";
+    td.textContent = "No usage recorded this month yet.";
+    tr.appendChild(td);
+    billingBody.appendChild(tr);
+    return;
+  }
+
+  for (const item of data.by_instance) {
+    const tr = document.createElement("tr");
+    const nameTd = document.createElement("td");
+    nameTd.textContent = item.instance_name;
+    const typeTd = document.createElement("td");
+    typeTd.textContent = item.instance_type;
+    const rateTd = document.createElement("td");
+    rateTd.textContent = `$${item.hourly_rate_usd.toFixed(2)}`;
+    const durTd = document.createElement("td");
+    durTd.textContent = item.duration_seconds.toFixed(1);
+    const costTd = document.createElement("td");
+    costTd.textContent = `$${item.cost_usd.toFixed(6)}`;
+    const stateTd = document.createElement("td");
+    stateTd.textContent = item.still_running ? "running" : "stopped/terminated";
+    tr.append(nameTd, typeTd, rateTd, durTd, costTd, stateTd);
+    billingBody.appendChild(tr);
+  }
+}
+
+billingRefreshBtn.addEventListener("click", loadBilling);
+
+billingCsvBtn.addEventListener("click", async () => {
+  const res = await apiFetch("/billing/report?export=csv");
+  if (!res.ok) {
+    showAlert("Failed to export billing CSV", "error");
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "minicloud-billing-report.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
 async function loadInstances() {
   const res = await apiFetch("/instances");
   if (!res.ok) {
@@ -415,7 +474,7 @@ async function loadInstances() {
   }
   const data = await res.json();
   renderInstances(data.items);
-  await loadQuota();
+  await Promise.all([loadQuota(), loadBilling()]);
 }
 
 async function enterDashboard() {
@@ -430,7 +489,7 @@ async function enterDashboard() {
   logoutBtn.classList.remove("hidden");
   authSection.classList.add("hidden");
   dashboardSection.classList.remove("hidden");
-  await Promise.all([loadInstances(), loadObjects()]);
+  await Promise.all([loadInstances(), loadObjects(), loadBilling()]);
 }
 
 if (getAccessToken()) {

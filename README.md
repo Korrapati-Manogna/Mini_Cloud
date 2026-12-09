@@ -2,7 +2,7 @@
 
 A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWatch, ELB, Auto Scaling, and Billing), built phase by phase to demonstrate stateless horizontal scaling, async job queues, observability, and Infrastructure as Code.
 
-## Current Status: Phase 3 (Scalable API)
+## Current Status: Phase 4 (Monitoring & Metering)
 
 ### Phase 1 (MVP)
 - **FastAPI API (`api/`)**: JWT authentication (`POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`) and compute instance lifecycle (`POST /instances`, `GET /instances`, `GET /instances/{id}`, `POST /instances/{id}/stop`, `POST /instances/{id}/start`, `DELETE /instances/{id}`).
@@ -22,6 +22,11 @@ A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWa
 - **Redis Cache & Rate Limiting (`api/app/services/`)**: Caches per-user instance lists and quotas with write invalidation, and enforces per-user/per-IP fixed-window rate limits returning `429` with `Retry-After`.
 - **Database Scaling**: PgBouncer (`edoburu/pgbouncer`) transaction pooling in front of PostgreSQL 16 primary (`pgbouncer`) and streaming read replica (`pgbouncer-ro`), plus Alembic indexes (`0003_phase3_indexes.py`).
 
+### Phase 4 (Monitoring & Metering)
+- **Prometheus Instrumentation (`api/app/services/metrics.py`, `workers/worker/celery_app.py`)**: API exposes `/metrics` (request count, latency histogram, 4xx/5xx error rate, Celery queue length, active instances by user/type) and workers expose port `9100` (task counts, provisioning latency, active containers).
+- **Grafana Dashboards (`monitoring/grafana/`)**: Provisioned Prometheus datasource and exported JSON dashboards (`platform-overview.json`, `per-user-usage.json`) tracking RPS, p50/p95/p99 latency, error rate, API replica count, and per-user instances.
+- **Metering & Billing (`api/app/services/billing.py`, `api/app/routers/billing.py`)**: Tracks instance `[started_at, ended_at]` intervals in `usage_records` (`0004_phase4_usage_records.py`) and computes monthly cost (`small` $0.02/hr, `medium` $0.05/hr, `large` $0.10/hr) via `GET /billing/usage` and `GET /billing/report` (JSON/CSV).
+
 ## Quick Start (One Command)
 
 1. Copy `.env.example` to `.env` (optional for local dev; defaults are wired in Compose):
@@ -35,6 +40,8 @@ A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWa
 3. Open:
    - Dashboard (load-balanced via Nginx): http://localhost/
    - Interactive API Docs: http://localhost/docs
+   - Grafana Dashboards: http://localhost:3000/
+   - Prometheus: http://localhost:9090/
    - MinIO Console: http://localhost:9001/
 
 ## Running Tests & Linter Locally

@@ -166,3 +166,27 @@ class JobResponse(BaseModel):
     error_message: str | None = None
     created_at: datetime
     completed_at: datetime | None = None
+
+
+class InstanceUsageSummary(BaseModel):
+    """Aggregated compute runtime and cost for a single instance within a billing period."""
+
+    instance_id: uuid.UUID
+    instance_name: str
+    instance_type: str
+    hourly_rate_usd: float
+    duration_seconds: float
+    cost_usd: float
+    still_running: bool
+
+
+class BillingReportResponse(BaseModel):
+    """Monthly usage and cost breakdown for the authenticated user."""
+
+    month: str
+    currency: Literal["USD"] = "USD"
+    hourly_rates: dict[str, float]
+    total_seconds: float
+    total_cost_usd: float
+    by_type: dict[str, float]
+    by_instance: list[InstanceUsageSummary]

@@ -128,6 +128,36 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Billing &amp; Monthly Usage</h2>
+            <span id="billing-summary-badge" class="quota-text"></span>
+          </div>
+          <div style="display:flex;gap:0.5rem;">
+            <button id="billing-csv-btn" class="btn btn-secondary" type="button">Download CSV</button>
+            <button id="billing-refresh-btn" class="btn btn-secondary" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Instance</th>
+                <th>Type</th>
+                <th>Rate ($/hr)</th>
+                <th>Runtime (s)</th>
+                <th>Cost (USD)</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody id="billing-body">
+              <tr><td colspan="6" class="empty">No usage recorded this month yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
   </main>
 
