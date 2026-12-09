@@ -1,0 +1,4 @@
+# Root Compose entrypoint so `docker compose up --build` works in one command
+# from the repository root while keeping Compose configs organized under deploy/compose/.
+include:
+  - deploy/compose/docker-compose.yml

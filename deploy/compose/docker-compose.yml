@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-minicloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-minicloud_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-minicloud}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-minicloud} -d ${POSTGRES_DB:-minicloud}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ../..
+      dockerfile: api/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      APP_NAME: ${APP_NAME:-Mini Cloud}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-insecure-secret-change-in-env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
+      DEFAULT_INSTANCE_IMAGE: ${DEFAULT_INSTANCE_IMAGE:-nginxinc/nginx-unprivileged:alpine}
+      DOCKER_CONTAINER_PREFIX: ${DOCKER_CONTAINER_PREFIX:-minicloud-vm}
+    volumes:
+      # Phase 1 MVP only: API talks to Docker Engine to provision user containers.
+      # Phase 3 moves this mount exclusively to the Celery worker container.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

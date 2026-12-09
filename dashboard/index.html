@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Cloud Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Mini Cloud</div>
+    <div class="topbar-right">
+      <a href="/docs" target="_blank" class="link-btn">API Docs</a>
+      <span id="user-email" class="user-badge hidden"></span>
+      <button id="logout-btn" class="btn btn-secondary hidden" type="button">Log Out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alert-box" class="alert hidden" role="status"></div>
+
+    <!-- Auth Section -->
+    <section id="auth-section" class="card auth-card">
+      <h1>Self-Service Cloud Console</h1>
+      <p class="subtitle">Sign up or log in to launch and manage isolated compute instances.</p>
+
+      <div class="tabs">
+        <button id="tab-login" class="tab active" type="button">Log In</button>
+        <button id="tab-signup" class="tab" type="button">Sign Up</button>
+      </div>
+
+      <form id="auth-form">
+        <label for="email-input">Email</label>
+        <input id="email-input" type="email" required placeholder="you@example.com" />
+
+        <label for="password-input">Password</label>
+        <input id="password-input" type="password" required minlength="8" placeholder="At least 8 characters" />
+
+        <button id="auth-submit-btn" class="btn btn-primary" type="submit">Log In</button>
+      </form>
+    </section>
+
+    <!-- Dashboard Section -->
+    <section id="dashboard-section" class="hidden">
+      <div class="card">
+        <h2>Launch Compute Instance</h2>
+        <form id="launch-form" class="launch-grid">
+          <div>
+            <label for="instance-name">Instance Name</label>
+            <input id="instance-name" type="text" required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]*" placeholder="web-01" />
+          </div>
+          <div>
+            <label for="instance-type">Instance Type</label>
+            <select id="instance-type">
+              <option value="small">small (0.5 vCPU, 256 MB RAM)</option>
+              <option value="medium">medium (1.0 vCPU, 512 MB RAM)</option>
+              <option value="large">large (2.0 vCPU, 1024 MB RAM)</option>
+            </select>
+          </div>
+          <div>
+            <label for="instance-image">Image</label>
+            <select id="instance-image">
+              <option value="nginxinc/nginx-unprivileged:alpine">nginxinc/nginx-unprivileged:alpine</option>
+              <option value="alpine:latest">alpine:latest</option>
+            </select>
+          </div>
+          <div class="launch-action">
+            <button id="launch-btn" class="btn btn-primary" type="submit">Launch Instance</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Your Instances</h2>
+          <button id="refresh-btn" class="btn btn-secondary" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Limits</th>
+                <th>Image</th>
+                <th>Status</th>
+                <th>Container ID</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="instances-body">
+              <tr><td colspan="7" class="empty">No instances running yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
