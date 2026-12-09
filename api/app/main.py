@@ -102,7 +102,7 @@ async def validation_exception_handler(
 
 
 @app.get("/healthz", tags=["health"])
-def healthz() -> dict[str, str]:
+async def healthz() -> dict[str, str]:
     """Liveness probe endpoint reporting the serving replica hostname."""
     return {"status": "ok", "replica": socket.gethostname()}
 

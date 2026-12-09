@@ -3,6 +3,7 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.database import get_read_db
@@ -84,9 +85,11 @@ async def upload_object(
 
     data = await file.read()
     quota = get_or_create_quota(db, current_user.id)
-    max_bytes = quota.max_storage_mb * 1024 * 1024
+    max_storage_mb = quota.max_storage_mb
+    max_bytes = max_storage_mb * 1024 * 1024
+    db.close()
 
-    try:
+    def _upload_to_storage():
         existing_objects = storage.list_objects(current_user.id)
         # Re-uploading an existing key replaces its bytes rather than double-counting it.
         existing_without_target = sum(
@@ -97,15 +100,18 @@ async def upload_object(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=(
                     f"Storage quota exceeded: upload ({len(data)} bytes) would exceed "
-                    f"your {quota.max_storage_mb} MB limit"
+                    f"your {max_storage_mb} MB limit"
                 ),
             )
-        uploaded = storage.upload_object(
+        return storage.upload_object(
             user_id=current_user.id,
             key=target_key,
             data=data,
             content_type=file.content_type or "application/octet-stream",
         )
+
+    try:
+        uploaded = await run_in_threadpool(_upload_to_storage)
     except HTTPException:
         raise
     except StorageError as exc:

@@ -75,7 +75,7 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> User:
 
 
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(client_ip_rate_limit)])
-def login(payload: LoginRequest, db: Session = Depends(get_read_db)) -> TokenResponse:
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     """Authenticate with email + password and issue access & refresh JWTs."""
     normalized_email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == normalized_email))
@@ -94,7 +94,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_read_db)) -> TokenRes
 
 @router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(client_ip_rate_limit)])
 def refresh_token(
-    payload: RefreshRequest, db: Session = Depends(get_read_db)
+    payload: RefreshRequest, db: Session = Depends(get_db)
 ) -> TokenResponse:
     """Exchange a valid refresh token for a fresh access/refresh token pair."""
     claims = decode_token(payload.refresh_token, expected_type="refresh")
@@ -129,10 +129,12 @@ def get_my_quota(
     cache: CacheBackend = Depends(get_cache),
 ) -> QuotaUsageResponse:
     """Return the authenticated user's quotas and usage (cached in Redis)."""
+    settings = get_settings()
     cache_key = quota_cache_key(str(current_user.id))
-    cached = cache.get_json(cache_key)
-    if cached is not None:
-        return QuotaUsageResponse.model_validate(cached)
+    if settings.cache_ttl_seconds > 0:
+        cached = cache.get_json(cache_key)
+        if cached is not None:
+            return QuotaUsageResponse.model_validate(cached)
 
     quota = get_or_create_quota(read_db, current_user.id)
     active_instances = count_active_instances(read_db, current_user.id)
@@ -146,11 +148,12 @@ def get_my_quota(
         max_storage_mb=quota.max_storage_mb,
         used_storage_bytes=used_storage_bytes,
     )
-    cache.set_json(
-        cache_key,
-        result.model_dump(mode="json"),
-        ttl_seconds=get_settings().cache_ttl_seconds,
-    )
+    if settings.cache_ttl_seconds > 0:
+        cache.set_json(
+            cache_key,
+            result.model_dump(mode="json"),
+            ttl_seconds=settings.cache_ttl_seconds,
+        )
     return result
 
 

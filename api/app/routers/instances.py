@@ -121,7 +121,8 @@ def list_instances(
     is_admin_all = include_all and current_user.role == "admin"
     cache_key = instances_cache_key(str(current_user.id))
 
-    if not is_admin_all:
+    use_cache = not is_admin_all and settings.cache_ttl_seconds > 0
+    if use_cache:
         cached = cache.get_json(cache_key)
         if cached is not None:
             return InstanceListResponse.model_validate(cached)
@@ -133,7 +134,7 @@ def list_instances(
     items = [InstanceResponse.model_validate(inst) for inst in read_db.scalars(stmt).all()]
     result = InstanceListResponse(items=items, total=len(items))
 
-    if not is_admin_all:
+    if use_cache:
         cache.set_json(
             cache_key,
             result.model_dump(mode="json"),

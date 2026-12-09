@@ -2,7 +2,7 @@
 
 A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWatch, ELB, Auto Scaling, and Billing), built phase by phase to demonstrate stateless horizontal scaling, async job queues, observability, and Infrastructure as Code.
 
-## Current Status: Phase 4 (Monitoring & Metering)
+## Current Status: Phase 5 (Kubernetes, Autoscaling, IaC, CI/CD & Load Testing — Complete)
 
 ### Phase 1 (MVP)
 - **FastAPI API (`api/`)**: JWT authentication (`POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`) and compute instance lifecycle (`POST /instances`, `GET /instances`, `GET /instances/{id}`, `POST /instances/{id}/stop`, `POST /instances/{id}/start`, `DELETE /instances/{id}`).
@@ -26,6 +26,31 @@ A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWa
 - **Prometheus Instrumentation (`api/app/services/metrics.py`, `workers/worker/celery_app.py`)**: API exposes `/metrics` (request count, latency histogram, 4xx/5xx error rate, Celery queue length, active instances by user/type) and workers expose port `9100` (task counts, provisioning latency, active containers).
 - **Grafana Dashboards (`monitoring/grafana/`)**: Provisioned Prometheus datasource and exported JSON dashboards (`platform-overview.json`, `per-user-usage.json`) tracking RPS, p50/p95/p99 latency, error rate, API replica count, and per-user instances.
 - **Metering & Billing (`api/app/services/billing.py`, `api/app/routers/billing.py`)**: Tracks instance `[started_at, ended_at]` intervals in `usage_records` (`0004_phase4_usage_records.py`) and computes monthly cost (`small` $0.02/hr, `medium` $0.05/hr, `large` $0.10/hr) via `GET /billing/usage` and `GET /billing/report` (JSON/CSV).
+
+### Phase 5 (Kubernetes, Autoscaling, IaC, CI/CD & Load Testing)
+- **Kubernetes & HPA (`deploy/k8s/`)**: Kustomize manifests (`00-namespace-config.yaml` through `60-ingress.yaml`) defining a stateless `api` `Deployment` with `HorizontalPodAutoscaler` (`minReplicas: 2`, `maxReplicas: 10` at 60% CPU utilization), dedicated `worker` `Deployment`, PostgreSQL `StatefulSet`, Redis, MinIO, Prometheus, Grafana, and `Ingress`/`LoadBalancer` routing. Validated with `kubectl kustomize deploy/k8s` (569 lines).
+- **Terraform IaC (`deploy/terraform/`)**: AWS EC2 (`t3.medium`, Ubuntu 24.04) provisioning, security group rules (`80`, `3000`, `9090`, `22`), and automated cloud-init bootstrap (`user_data.sh`) running `docker compose up -d --build`.
+- **CI/CD Pipeline (`.github/workflows/ci-cd.yml`)**: Runs `ruff check api workers`, `pytest -v`, `docker compose config --quiet`, and `kubectl kustomize deploy/k8s`, builds/pushes `minicloud-api` and `minicloud-worker` images to GHCR on `main`, and supports SSH deployment (`vars.DEPLOY_ENABLED`).
+- **Architecture & Load Testing (`docs/architecture.md`, `loadtests/`, `docs/load-tests/results.md`)**: Mermaid system diagram, Locust & k6 suites, and measured comparative benchmarks across 1 vs 3 API replicas and 100–200 concurrent simulated users.
+
+## Architecture & Load Testing
+
+- **System Architecture**: See [docs/architecture.md](docs/architecture.md) for the Mermaid architecture diagram and design decisions (stateless replicas, async Celery dispatch, tenant isolation, primary/replica DB split).
+- **Measured Benchmark Report**: See [docs/load-tests/results.md](docs/load-tests/results.md) for hardware specs, Locust CSV exports, bottleneck analysis, and reproduction steps:
+  - **1 API replica, uncached (100 users, 35s)**: `468` requests, `15.99 req/s`, p50 `2800 ms`, p95 `3900 ms`, `0.21%` errors
+  - **3 API replicas + Redis cache (100 users, 35s)**: `376` requests, `11.73 req/s`, p50 `3400 ms`, p95 `12000 ms`, `0.27%` errors (colocated 6-core WSL2 host)
+  - **3 API replicas + Redis cache (200 users, 35s)**: `585` requests, `19.42 req/s`, p50 `5900 ms`, p95 `11000 ms`, `0.17%` errors, `0` unhealthy replicas
+
+```bash
+# Run headless Locust benchmark
+locust -f loadtests/locustfile.py --headless -u 100 -r 25 -t 35s --host http://127.0.0.1:80
+
+# Alternative k6 script
+k6 run loadtests/k6_loadtest.js
+
+# Render & validate Kubernetes Kustomize manifests
+kubectl kustomize deploy/k8s
+```
 
 ## Quick Start (One Command)
 
@@ -62,3 +87,10 @@ pytest
 - **Chainguard MinIO Image (`cgr.dev/chainguard/minio:latest`)**: Used instead of `minio/minio:latest` because official `minio/minio` community images were removed from Docker Hub/Quay anonymous access.
 - **MinIO Python SDK (`minio`)**: Chosen over `boto3` to keep the API container image lean while targeting the S3-compatible MinIO endpoint.
 - **Root `docker-compose.yml` `include`**: Keeps the Compose stack organized under `deploy/compose/` while preserving single-command `docker compose up` from the repository root.
+
+## Resume Highlights
+
+- Architected and built **Mini Cloud**, a multi-tenant self-service IaaS platform (FastAPI, PostgreSQL 16 streaming primary/replica, PgBouncer, Redis, MinIO, Celery, Nginx) supporting isolated per-user bridge networks, S3 object buckets, resource quotas, and usage-based billing (`$0.02–$0.10/hr`).
+- Decoupled blocking Docker container provisioning behind a Celery + Redis `202 Accepted` async job queue and scaled stateless FastAPI replicas behind Nginx failover (`proxy_next_upstream`), sustaining `0/9` dropped requests during mid-flight replica termination.
+- Implemented Prometheus + Grafana observability (`/metrics`, worker `:9100`, exported dashboards) and resolved PgBouncer connection/transaction exhaustion under concurrency, scaling to `585` requests (`19.42 req/s`, `0.17%` error rate) at 200 concurrent simulated users in Locust load tests.
+- Authored Kubernetes Kustomize manifests with CPU Horizontal Pod Autoscaling (`2–10` replicas), Terraform AWS EC2 provisioning (`Ubuntu 24.04` + Docker Compose bootstrap), and a GitHub Actions CI/CD workflow for automated linting, pytest verification, manifest validation, and GHCR builds.

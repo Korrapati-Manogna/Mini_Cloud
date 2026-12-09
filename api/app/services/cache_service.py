@@ -57,6 +57,8 @@ class RedisCache:
             return None
 
     def set_json(self, key: str, value: Any, ttl_seconds: int = 30) -> None:
+        if ttl_seconds <= 0:
+            return
         try:
             self._client.setex(key, ttl_seconds, json.dumps(value, default=str))
         except RedisError as exc:

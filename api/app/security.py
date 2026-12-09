@@ -22,7 +22,9 @@ from app.database import get_read_db
 from app.models import User
 from app.services.rate_limiter import RateLimiterBackend, enforce_rate_limit, get_rate_limiter
 
-_password_hasher = PasswordHasher()
+# OWASP-recommended Argon2id parameters (19 MiB, 2 iterations) balance strong
+# brute-force resistance with predictable CPU/memory usage under high concurrency.
+_password_hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -130,6 +132,11 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+
+    # Detach loaded user attributes and return the DB connection immediately
+    # before Redis rate-limiting or downstream MinIO/Celery work runs.
+    db.expunge(user)
+    db.close()
 
     enforce_rate_limit(request, response, f"user:{user.id}", limiter)
     return user
