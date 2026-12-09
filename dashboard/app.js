@@ -135,6 +135,26 @@ logoutBtn.addEventListener("click", () => {
   clearAlert();
 });
 
+async function pollJobUntilDone(jobId, actionLabel) {
+  for (let i = 0; i < 45; i++) {
+    const res = await apiFetch(`/jobs/${jobId}`);
+    if (!res.ok) break;
+    const job = await res.json();
+    if (job.status === "succeeded") {
+      showAlert(`${actionLabel} completed.`);
+      await loadInstances();
+      return;
+    }
+    if (job.status === "failed") {
+      showAlert(`${actionLabel} failed: ${job.error_message || "unknown error"}`, "error");
+      await loadInstances();
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  }
+  await loadInstances();
+}
+
 launchForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   clearAlert();
@@ -144,7 +164,7 @@ launchForm.addEventListener("submit", async (e) => {
 
   const btn = document.getElementById("launch-btn");
   btn.disabled = true;
-  btn.textContent = "Launching...";
+  btn.textContent = "Queuing...";
 
   try {
     const res = await apiFetch("/instances", {
@@ -156,9 +176,10 @@ launchForm.addEventListener("submit", async (e) => {
       showAlert(data.detail || "Failed to launch instance", "error");
       return;
     }
-    showAlert(`Launched instance "${data.name}" (${data.instance_type})`);
+    showAlert(`Launch job ${data.id.slice(0, 8)} queued (${data.status}). Provisioning...`);
     launchForm.reset();
     await loadInstances();
+    pollJobUntilDone(data.id, `Launch "${name}"`);
   } finally {
     btn.disabled = false;
     btn.textContent = "Launch Instance";
@@ -172,13 +193,14 @@ async function instanceAction(instanceId, action) {
   const method = action === "terminate" ? "DELETE" : "POST";
   const path = action === "terminate" ? `/instances/${instanceId}` : `/instances/${instanceId}/${action}`;
   const res = await apiFetch(path, { method });
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    showAlert(err.detail || `Failed to ${action} instance`, "error");
+    showAlert(data.detail || `Failed to ${action} instance`, "error");
     return;
   }
-  showAlert(`Instance ${action} succeeded.`);
+  showAlert(`Job ${data.id.slice(0, 8)} queued (${action})...`);
   await loadInstances();
+  pollJobUntilDone(data.id, `Instance ${action}`);
 }
 
 function renderInstances(items) {

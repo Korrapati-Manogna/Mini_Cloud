@@ -2,19 +2,25 @@
 
 A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWatch, ELB, Auto Scaling, and Billing), built phase by phase to demonstrate stateless horizontal scaling, async job queues, observability, and Infrastructure as Code.
 
-## Current Status: Phase 2 (Storage & Networking)
+## Current Status: Phase 3 (Scalable API)
 
 ### Phase 1 (MVP)
 - **FastAPI API (`api/`)**: JWT authentication (`POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`) and compute instance lifecycle (`POST /instances`, `GET /instances`, `GET /instances/{id}`, `POST /instances/{id}/stop`, `POST /instances/{id}/start`, `DELETE /instances/{id}`).
 - **PostgreSQL + Alembic (`api/alembic/`)**: Schema for `users`, `quotas`, `instances`, and `jobs`.
-- **Docker Provisioner (`api/app/services/docker_provisioner.py`)**: Launches isolated containers (`small`, `medium`, `large`) with strict CPU (`nano_cpus`) and memory (`mem_limit`, `memswap_limit`) limits, `cap_drop=["ALL"]`, `privileged=False`, and `no-new-privileges`.
+- **Docker Provisioner (`workers/worker/docker_provisioner.py`)**: Launches isolated containers (`small`, `medium`, `large`) with strict CPU (`nano_cpus`) and memory (`mem_limit`, `memswap_limit`) limits, `cap_drop=["ALL"]`, `privileged=False`, and `no-new-privileges`.
 - **Minimal Dashboard (`dashboard/`)**: Plain HTML/CSS/JS console served at `/` for signing up, logging in, launching instances, and managing running containers.
 
 ### Phase 2 (Storage & Networking)
 - **MinIO Object Storage (`api/app/routers/storage.py`)**: Per-user buckets (`minicloud-<user_id>`) with `POST /storage/bucket`, `GET /storage/objects`, `POST /storage/objects`, `GET /storage/objects/{key}`, and `DELETE /storage/objects/{key}`.
 - **Per-User Network Isolation**: Each user's containers run exclusively on an isolated Docker bridge network (`minicloud-net-<user_id>`) so containers owned by different users cannot reach one another.
-- **Nginx Reverse Proxy (`deploy/compose/nginx/nginx.conf`)**: Routes `http://localhost/` to the dashboard/API and `http://instance-<id>.localhost/` to each running container.
+- **Nginx Reverse Proxy (`deploy/compose/nginx/nginx.conf`)**: Routes `http://localhost/` to the API load balancer and `http://instance-<id>.localhost/` to each running container.
 - **Quota Enforcement (`api/app/services/quotas.py`)**: Enforces `max_instances` (`403`) on launch and `max_storage_mb` (`413`) on object uploads, plus `GET /auth/quota` and admin `PATCH /auth/users/{user_id}/quota`.
+
+### Phase 3 (Scalable API)
+- **Stateless API Replicas (`deploy/compose/docker-compose.yml`)**: Runs 3 stateless FastAPI replicas behind Nginx (`proxy_next_upstream` failover + `/healthz` and `/readyz` probes + `X-Request-ID` logging). API containers never mount `/var/run/docker.sock`.
+- **Async Job Queue & Workers (`workers/`)**: Celery workers with Redis broker execute `launch`, `stop`, `start`, and `terminate` Docker tasks. `POST /instances` (and lifecycle actions) return `202 Accepted` with a job ID; clients poll `GET /jobs/{id}`.
+- **Redis Cache & Rate Limiting (`api/app/services/`)**: Caches per-user instance lists and quotas with write invalidation, and enforces per-user/per-IP fixed-window rate limits returning `429` with `Retry-After`.
+- **Database Scaling**: PgBouncer (`edoburu/pgbouncer`) transaction pooling in front of PostgreSQL 16 primary (`pgbouncer`) and streaming read replica (`pgbouncer-ro`), plus Alembic indexes (`0003_phase3_indexes.py`).
 
 ## Quick Start (One Command)
 
@@ -22,12 +28,12 @@ A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWa
    ```bash
    cp .env.example .env
    ```
-2. Start PostgreSQL, MinIO, FastAPI, and Nginx (runs Alembic migrations automatically):
+2. Start the full multi-replica platform (runs migrations via one-shot `migrate` service):
    ```bash
    docker compose up --build
    ```
 3. Open:
-   - Dashboard (via Nginx): http://localhost/ (or direct API: http://localhost:8000/)
+   - Dashboard (load-balanced via Nginx): http://localhost/
    - Interactive API Docs: http://localhost/docs
    - MinIO Console: http://localhost:9001/
 
@@ -37,8 +43,8 @@ A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWa
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # Linux/macOS: source .venv/bin/activate
-pip install -r api/requirements.txt -r api/requirements-dev.txt
-ruff check api
+pip install -r api/requirements.txt -r workers/requirements.txt -r api/requirements-dev.txt
+ruff check api workers
 pytest
 ```
 

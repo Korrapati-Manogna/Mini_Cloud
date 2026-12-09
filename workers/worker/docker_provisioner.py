@@ -1,14 +1,10 @@
-"""Docker Engine provisioning service with per-user network isolation and proxy routing.
+"""Docker Engine provisioning service running exclusively inside Celery workers.
 
-Why a dedicated service class:
-- Isolates all Docker SDK calls behind a clean interface so unit tests can mock
-  it easily.
-- Each user gets an isolated Docker bridge network so containers owned by
-  different users cannot route packets to or ping one another.
-- Only the Nginx reverse proxy is attached to user networks as needed so each
-  running container is reachable at `instance-<id>.localhost`.
-- In Phase 3, provisioning moves into Celery workers so the API process never
-  touches the Docker socket directly.
+Why this lives in workers/ instead of api/:
+- Security (Spec Section 9): user-facing API containers never mount the Docker
+  socket or import the Docker SDK; only the worker service talks to Docker.
+- Scalability: slow pulls and container startup execute asynchronously in worker
+  processes while the API returns 202 Accepted immediately.
 """
 
 from dataclasses import dataclass
@@ -18,11 +14,7 @@ import docker
 from docker.errors import APIError, DockerException, ImageNotFound, NotFound
 
 from app.config import get_settings
-from app.services.proxy_config import (
-    instance_url,
-    remove_instance_route,
-    write_instance_route,
-)
+from worker.proxy_config import instance_url, remove_instance_route, write_instance_route
 
 
 class ProvisioningError(Exception):
@@ -63,8 +55,6 @@ class Provisioner(Protocol):
 
     def terminate(self, container_id: str, instance_id: str | None = None) -> None: ...
 
-    def inspect_status(self, container_id: str) -> str | None: ...
-
 
 class DockerProvisioner:
     """Manages isolated user containers and per-user bridge networks via Docker Engine API."""
@@ -90,9 +80,9 @@ class DockerProvisioner:
         existing = client.networks.list(names=[network_name])
         network = existing[0] if existing else client.networks.create(network_name, driver="bridge")
 
-        # Attach ONLY the reverse proxy container (never other users' containers)
-        # so Nginx can route `instance-<id>.localhost` while tenant containers
-        # remain strictly isolated across separate Docker bridge networks.
+        # Attach ONLY the reverse proxy container so Nginx can route
+        # `instance-<id>.localhost` while tenant containers remain strictly
+        # isolated across separate Docker bridge networks.
         try:
             proxy = client.containers.get(self._settings.proxy_container_name)
             network.reload()
@@ -100,7 +90,6 @@ class DockerProvisioner:
             if proxy.id not in connected_ids:
                 network.connect(proxy)
         except (NotFound, APIError):
-            # Proxy container may not exist during bare API unit/dev runs.
             pass
 
         return network_name
@@ -127,8 +116,6 @@ class DockerProvisioner:
         client = self._client()
         container_name = self._container_name(instance_id)
 
-        # Convert fractional vCPUs to nano_cpus (1 CPU = 1_000_000_000 nanocpus)
-        # so Docker enforces strict CPU quota per container.
         nano_cpus = int(cpu_limit * 1_000_000_000)
         mem_limit = f"{memory_limit_mb}m"
         command = "sleep infinity" if image.startswith("alpine") else None
@@ -147,8 +134,6 @@ class DockerProvisioner:
             "nano_cpus": nano_cpus,
             "mem_limit": mem_limit,
             "memswap_limit": mem_limit,
-            # Security hardening (Spec Section 9): no privileged mode, drop all
-            # Linux capabilities, prevent privilege escalation, never mount docker.sock.
             "privileged": False,
             "cap_drop": ["ALL"],
             "security_opt": ["no-new-privileges:true"],
@@ -242,17 +227,3 @@ class DockerProvisioner:
             return
         except (APIError, DockerException) as exc:
             raise ProvisioningError(f"Failed to remove container: {exc}") from exc
-
-    def inspect_status(self, container_id: str) -> str | None:
-        """Fetch live container status from Docker, returning None if unreachable."""
-        try:
-            client = self._client()
-            container = client.containers.get(container_id)
-            return "stopped" if container.status == "exited" else container.status
-        except (NotFound, ProvisioningError, DockerException):
-            return None
-
-
-def get_provisioner() -> Provisioner:
-    """FastAPI dependency returning the default Docker provisioner."""
-    return DockerProvisioner()

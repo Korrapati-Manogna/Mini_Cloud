@@ -13,13 +13,14 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db
+from app.database import get_read_db
 from app.models import User
+from app.services.rate_limiter import RateLimiterBackend, enforce_rate_limit, get_rate_limiter
 
 _password_hasher = PasswordHasher()
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -101,10 +102,13 @@ def decode_token(token: str, expected_type: str) -> dict:
 
 
 def get_current_user(
+    request: Request,
+    response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
+    limiter: RateLimiterBackend = Depends(get_rate_limiter),
 ) -> User:
-    """Resolve and validate the authenticated user from the Authorization Bearer header."""
+    """Resolve the authenticated user and enforce per-user Redis rate limiting."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -126,4 +130,6 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+
+    enforce_rate_limit(request, response, f"user:{user.id}", limiter)
     return user

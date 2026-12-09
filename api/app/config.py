@@ -24,8 +24,25 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
 
-    # Database URL (PostgreSQL in Compose, overridable to SQLite in unit tests)
-    database_url: str = "postgresql+psycopg://minicloud:minicloud_dev_password@postgres:5432/minicloud"
+    # Database URLs (primary for writes, read replica via PgBouncer for reads/dashboards)
+    database_url: str = (
+        "postgresql+psycopg://minicloud:minicloud_dev_password@pgbouncer:6432/minicloud"
+    )
+    read_database_url: str = ""
+
+    # Redis cache, rate limiting, and Celery broker
+    redis_url: str = "redis://redis:6379/0"
+    celery_broker_url: str = "redis://redis:6379/1"
+    celery_queue_name: str = "minicloud_jobs"
+    cache_ttl_seconds: int = 30
+
+    # Per-user / per-IP rate limiting
+    rate_limit_enabled: bool = True
+    rate_limit_requests: int = 60
+    rate_limit_window_seconds: int = 60
+
+    # Optional artificial delay in workers to demonstrate non-blocking 202 launches
+    worker_provision_delay_seconds: float = 0.0
 
     # Docker provisioning & per-user network isolation defaults
     default_instance_image: str = "nginxinc/nginx-unprivileged:alpine"

@@ -151,3 +151,18 @@ class StorageListResponse(BaseModel):
     used_bytes: int
     max_storage_mb: int
     items: list[StorageObjectInfo]
+
+
+class JobResponse(BaseModel):
+    """Async provisioning job status returned with 202 Accepted and GET /jobs/{id}."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    instance_id: uuid.UUID | None
+    action: str
+    status: str
+    error_message: str | None = None
+    created_at: datetime
+    completed_at: datetime | None = None

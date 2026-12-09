@@ -19,6 +19,5 @@ ENV DASHBOARD_DIR=/app/dashboard
 
 EXPOSE 8000
 
-# Run Alembic schema migrations automatically before starting FastAPI so a single
-# `docker compose up` command produces a working database and API.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# API replicas start uvicorn directly; migrations run once via the dedicated migrate service.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Quota, User
-from app.services.proxy_config import remove_instance_route, write_instance_route
+from worker.proxy_config import remove_instance_route, write_instance_route
 
 
 def _signup_and_headers(client: TestClient, email: str) -> dict[str, str]:

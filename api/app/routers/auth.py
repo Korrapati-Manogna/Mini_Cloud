@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db
+from app.database import get_db, get_read_db
 from app.models import Quota, User
 from app.schemas import (
     LoginRequest,
@@ -26,7 +26,9 @@ from app.security import (
     hash_password,
     verify_password,
 )
+from app.services.cache_service import CacheBackend, get_cache, quota_cache_key
 from app.services.quotas import count_active_instances, get_or_create_quota
+from app.services.rate_limiter import client_ip_rate_limit
 from app.services.storage_service import StorageBackend, StorageError, get_storage_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -41,7 +43,12 @@ def _issue_token_pair(user: User) -> TokenResponse:
     )
 
 
-@router.post("/signup", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/signup",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(client_ip_rate_limit)],
+)
 def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> User:
     """Register a new user account and provision default resource quotas."""
     normalized_email = payload.email.strip().lower()
@@ -67,8 +74,8 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> User:
     return user
 
 
-@router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(client_ip_rate_limit)])
+def login(payload: LoginRequest, db: Session = Depends(get_read_db)) -> TokenResponse:
     """Authenticate with email + password and issue access & refresh JWTs."""
     normalized_email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == normalized_email))
@@ -85,8 +92,10 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse
     return _issue_token_pair(user)
 
 
-@router.post("/refresh", response_model=TokenResponse)
-def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenResponse:
+@router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(client_ip_rate_limit)])
+def refresh_token(
+    payload: RefreshRequest, db: Session = Depends(get_read_db)
+) -> TokenResponse:
     """Exchange a valid refresh token for a fresh access/refresh token pair."""
     claims = decode_token(payload.refresh_token, expected_type="refresh")
     try:
@@ -115,22 +124,34 @@ def me(current_user: User = Depends(get_current_user)) -> User:
 @router.get("/quota", response_model=QuotaUsageResponse)
 def get_my_quota(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    read_db: Session = Depends(get_read_db),
     storage: StorageBackend = Depends(get_storage_service),
+    cache: CacheBackend = Depends(get_cache),
 ) -> QuotaUsageResponse:
-    """Return the authenticated user's compute and storage quotas alongside current usage."""
-    quota = get_or_create_quota(db, current_user.id)
-    active_instances = count_active_instances(db, current_user.id)
+    """Return the authenticated user's quotas and usage (cached in Redis)."""
+    cache_key = quota_cache_key(str(current_user.id))
+    cached = cache.get_json(cache_key)
+    if cached is not None:
+        return QuotaUsageResponse.model_validate(cached)
+
+    quota = get_or_create_quota(read_db, current_user.id)
+    active_instances = count_active_instances(read_db, current_user.id)
     try:
         used_storage_bytes = storage.total_used_bytes(current_user.id)
     except StorageError:
         used_storage_bytes = 0
-    return QuotaUsageResponse(
+    result = QuotaUsageResponse(
         max_instances=quota.max_instances,
         active_instances=active_instances,
         max_storage_mb=quota.max_storage_mb,
         used_storage_bytes=used_storage_bytes,
     )
+    cache.set_json(
+        cache_key,
+        result.model_dump(mode="json"),
+        ttl_seconds=get_settings().cache_ttl_seconds,
+    )
+    return result
 
 
 @router.patch("/users/{user_id}/quota", response_model=QuotaUsageResponse)
@@ -140,6 +161,7 @@ def update_user_quota(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: StorageBackend = Depends(get_storage_service),
+    cache: CacheBackend = Depends(get_cache),
 ) -> QuotaUsageResponse:
     """Admin-only endpoint to adjust a user's compute or storage quota limits."""
     if current_user.role != "admin":
@@ -158,6 +180,7 @@ def update_user_quota(
         quota.max_storage_mb = payload.max_storage_mb
     db.commit()
     db.refresh(quota)
+    cache.delete(quota_cache_key(str(user_id)))
 
     try:
         used_storage_bytes = storage.total_used_bytes(user_id)

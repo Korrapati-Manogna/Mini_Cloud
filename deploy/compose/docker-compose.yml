@@ -1,14 +1,103 @@
 services:
   postgres:
     image: postgres:16-alpine
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - hot_standby=on
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-minicloud}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-minicloud_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-minicloud}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replicator_pass}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-primary.sh:/docker-entrypoint-initdb.d/01-init-primary.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-minicloud} -d ${POSTGRES_DB:-minicloud}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  postgres-replica:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-minicloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-minicloud_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-minicloud}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replicator_pass}
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql/data
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          until pg_isready -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"; do sleep 1; done
+          rm -rf "$$PGDATA"/*
+          PGPASSWORD="$$POSTGRES_REPLICATION_PASSWORD" pg_basebackup -h postgres -D "$$PGDATA" -U replicator -Fp -Xs -P -R
+          chown -R postgres:postgres "$$PGDATA"
+          chmod 700 "$$PGDATA"
+        fi
+        exec docker-entrypoint.sh postgres -c hot_standby=on
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-minicloud} -d ${POSTGRES_DB:-minicloud}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
+      LISTEN_PORT: 6432
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 25
+      MAX_PREPARED_STATEMENTS: 100
+      AUTH_TYPE: scram-sha-256
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U ${POSTGRES_USER:-minicloud}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  pgbouncer-ro:
+    image: edoburu/pgbouncer:latest
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres-replica:5432/${POSTGRES_DB:-minicloud}
+      LISTEN_PORT: 6432
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 25
+      MAX_PREPARED_STATEMENTS: 100
+      AUTH_TYPE: scram-sha-256
+    depends_on:
+      postgres-replica:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U ${POSTGRES_USER:-minicloud}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -30,40 +119,91 @@ services:
       timeout: 3s
       retries: 10
 
+  migrate:
+    build:
+      context: ../..
+      dockerfile: api/Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: ../..
       dockerfile: api/Dockerfile
-    ports:
-      - "8000:8000"
+    deploy:
+      replicas: ${API_REPLICAS:-3}
     environment:
       APP_NAME: ${APP_NAME:-Mini Cloud}
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-insecure-secret-change-in-env}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@pgbouncer:6432/${POSTGRES_DB:-minicloud}
+      READ_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@pgbouncer-ro:6432/${POSTGRES_DB:-minicloud}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      CELERY_QUEUE_NAME: ${CELERY_QUEUE_NAME:-minicloud_jobs}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-30}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-60}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minicloud_minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minicloud_minio_secret}
+      MINIO_SECURE: "false"
+      MINIO_BUCKET_PREFIX: ${MINIO_BUCKET_PREFIX:-minicloud}
+    # Security: API replicas are completely stateless and NEVER mount docker.sock.
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      pgbouncer:
+        condition: service_healthy
+      pgbouncer-ro:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: workers/Dockerfile
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@pgbouncer:6432/${POSTGRES_DB:-minicloud}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      CELERY_QUEUE_NAME: ${CELERY_QUEUE_NAME:-minicloud_jobs}
       DEFAULT_INSTANCE_IMAGE: ${DEFAULT_INSTANCE_IMAGE:-nginxinc/nginx-unprivileged:alpine}
       DOCKER_CONTAINER_PREFIX: ${DOCKER_CONTAINER_PREFIX:-minicloud-vm}
       DOCKER_NETWORK_PREFIX: ${DOCKER_NETWORK_PREFIX:-minicloud-net}
       PROXY_CONTAINER_NAME: ${PROXY_CONTAINER_NAME:-minicloud-proxy}
       PROXY_CONF_DIR: /etc/nginx/conf.d/instances
       INSTANCE_DOMAIN_SUFFIX: ${INSTANCE_DOMAIN_SUFFIX:-localhost}
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minicloud_minio}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minicloud_minio_secret}
-      MINIO_SECURE: "false"
-      MINIO_BUCKET_PREFIX: ${MINIO_BUCKET_PREFIX:-minicloud}
+      WORKER_PROVISION_DELAY_SECONDS: ${WORKER_PROVISION_DELAY_SECONDS:-0.0}
     volumes:
-      # Phase 1-2 only: API talks to Docker Engine to provision user containers.
-      # Phase 3 moves this mount exclusively to the Celery worker container.
+      # Only the worker service may talk to Docker Engine.
       - /var/run/docker.sock:/var/run/docker.sock
       - proxy_conf:/etc/nginx/conf.d/instances
     depends_on:
-      postgres:
+      migrate:
+        condition: service_completed_successfully
+      pgbouncer:
         condition: service_healthy
-      minio:
+      redis:
         condition: service_healthy
 
   proxy:
@@ -75,9 +215,12 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - proxy_conf:/etc/nginx/conf.d/instances
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:
+  postgres_replica_data:
+  redis_data:
   minio_data:
   proxy_conf:

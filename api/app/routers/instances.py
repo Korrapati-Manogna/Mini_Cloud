@@ -1,13 +1,13 @@
-"""Compute instance lifecycle endpoints (launch, list, inspect, start, stop, terminate)."""
+"""Compute instance lifecycle endpoints (async job dispatch + cached read-replica queries)."""
 
 import uuid
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.config import get_settings
+from app.database import get_db, get_read_db
 from app.models import Instance, Job, User
 from app.schemas import (
     ALLOWED_IMAGES,
@@ -15,9 +15,16 @@ from app.schemas import (
     InstanceCreateRequest,
     InstanceListResponse,
     InstanceResponse,
+    JobResponse,
 )
 from app.security import get_current_user
-from app.services.docker_provisioner import Provisioner, ProvisioningError, get_provisioner
+from app.services.cache_service import (
+    CacheBackend,
+    get_cache,
+    instances_cache_key,
+    invalidate_user_caches,
+)
+from app.services.job_queue import JobQueueBackend, get_job_queue
 from app.services.quotas import count_active_instances, get_or_create_quota
 
 router = APIRouter(prefix="/instances", tags=["instances"])
@@ -28,11 +35,7 @@ def _get_owned_instance(
     current_user: User,
     db: Session,
 ) -> Instance:
-    """Fetch an instance ensuring non-admin users can only access their own resources.
-
-    Why 404 instead of 403 for unowned IDs: Prevents resource ID enumeration
-    across tenants while strictly isolating every user's instances.
-    """
+    """Fetch an instance ensuring non-admin users can only access their own resources."""
     instance = db.get(Instance, instance_id)
     if instance is None or instance.status == "terminated":
         raise HTTPException(
@@ -47,17 +50,19 @@ def _get_owned_instance(
     return instance
 
 
-@router.post("", response_model=InstanceResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 def launch_instance(
     payload: InstanceCreateRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provisioner: Provisioner = Depends(get_provisioner),
-) -> Instance:
-    """Launch a new compute container with enforced CPU and memory limits.
+    cache: CacheBackend = Depends(get_cache),
+    job_queue: JobQueueBackend = Depends(get_job_queue),
+) -> Job:
+    """Enqueue an async compute provisioning job and immediately return 202 Accepted.
 
-    Phase 1 executes provisioning synchronously during the request and records a
-    Job row. Phase 3 will enqueue the Job onto Celery and return 202 Accepted.
+    Why async via Celery: Docker image pulls and container startup can take
+    several seconds. Enqueueing keeps API latency sub-second and isolates the
+    Docker socket exclusively to worker containers.
     """
     if payload.image not in ALLOWED_IMAGES:
         raise HTTPException(
@@ -93,83 +98,72 @@ def launch_instance(
         user_id=current_user.id,
         instance_id=instance.id,
         action="launch",
-        status="running",
+        status="pending",
     )
     db.add(job)
     db.commit()
+    db.refresh(job)
 
-    try:
-        result = provisioner.launch(
-            instance_id=str(instance.id),
-            user_id=str(current_user.id),
-            name=instance.name,
-            image=instance.image,
-            cpu_limit=instance.cpu_limit,
-            memory_limit_mb=instance.memory_limit_mb,
-        )
-    except ProvisioningError as exc:
-        instance.status = "failed"
-        job.status = "failed"
-        job.error_message = str(exc)
-        job.completed_at = datetime.now(UTC)
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
-        ) from exc
-
-    instance.container_id = result.container_id
-    instance.network_name = result.network_name
-    instance.url = result.url
-    instance.status = result.status
-    job.status = "succeeded"
-    job.completed_at = datetime.now(UTC)
-    db.commit()
-    db.refresh(instance)
-    return instance
+    invalidate_user_caches(cache, str(current_user.id))
+    job_queue.enqueue_launch(str(job.id))
+    return job
 
 
 @router.get("", response_model=InstanceListResponse)
 def list_instances(
     include_all: bool = Query(default=False, description="Admins may view all users' instances"),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    read_db: Session = Depends(get_read_db),
+    cache: CacheBackend = Depends(get_cache),
 ) -> InstanceListResponse:
-    """List active instances owned by the current user (or all for admin)."""
+    """List active instances using Redis cache and PostgreSQL read replica."""
+    settings = get_settings()
+    is_admin_all = include_all and current_user.role == "admin"
+    cache_key = instances_cache_key(str(current_user.id))
+
+    if not is_admin_all:
+        cached = cache.get_json(cache_key)
+        if cached is not None:
+            return InstanceListResponse.model_validate(cached)
+
     stmt = select(Instance).where(Instance.status != "terminated")
-    if not (include_all and current_user.role == "admin"):
+    if not is_admin_all:
         stmt = stmt.where(Instance.user_id == current_user.id)
     stmt = stmt.order_by(Instance.created_at.desc())
-    items = list(db.scalars(stmt).all())
-    return InstanceListResponse(items=items, total=len(items))
+    items = [InstanceResponse.model_validate(inst) for inst in read_db.scalars(stmt).all()]
+    result = InstanceListResponse(items=items, total=len(items))
+
+    if not is_admin_all:
+        cache.set_json(
+            cache_key,
+            result.model_dump(mode="json"),
+            ttl_seconds=settings.cache_ttl_seconds,
+        )
+
+    return result
 
 
 @router.get("/{instance_id}", response_model=InstanceResponse)
 def get_instance(
     instance_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-    provisioner: Provisioner = Depends(get_provisioner),
+    read_db: Session = Depends(get_read_db),
 ) -> Instance:
-    """Retrieve a single instance and sync its live Docker status when available."""
-    instance = _get_owned_instance(instance_id, current_user, db)
-    if instance.container_id:
-        live_status = provisioner.inspect_status(instance.container_id)
-        if live_status and live_status != instance.status:
-            instance.status = live_status
-            db.commit()
-            db.refresh(instance)
-    return instance
+    """Retrieve a single instance from the read replica."""
+    return _get_owned_instance(instance_id, current_user, read_db)
 
 
-@router.post("/{instance_id}/stop", response_model=InstanceResponse)
+@router.post(
+    "/{instance_id}/stop", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED
+)
 def stop_instance(
     instance_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provisioner: Provisioner = Depends(get_provisioner),
-) -> Instance:
-    """Stop a running compute instance."""
+    cache: CacheBackend = Depends(get_cache),
+    job_queue: JobQueueBackend = Depends(get_job_queue),
+) -> Job:
+    """Enqueue an async stop job for a running compute instance."""
     instance = _get_owned_instance(instance_id, current_user, db)
     if not instance.container_id:
         raise HTTPException(
@@ -177,35 +171,28 @@ def stop_instance(
             detail="Instance has no active container",
         )
 
-    job = Job(user_id=current_user.id, instance_id=instance.id, action="stop", status="running")
+    instance.status = "stopping"
+    job = Job(user_id=current_user.id, instance_id=instance.id, action="stop", status="pending")
     db.add(job)
     db.commit()
+    db.refresh(job)
 
-    try:
-        new_status = provisioner.stop(instance.container_id, instance_id=str(instance.id))
-    except ProvisioningError as exc:
-        job.status = "failed"
-        job.error_message = str(exc)
-        job.completed_at = datetime.now(UTC)
-        db.commit()
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-
-    instance.status = new_status
-    job.status = "succeeded"
-    job.completed_at = datetime.now(UTC)
-    db.commit()
-    db.refresh(instance)
-    return instance
+    invalidate_user_caches(cache, str(instance.user_id))
+    job_queue.enqueue_stop(str(job.id))
+    return job
 
 
-@router.post("/{instance_id}/start", response_model=InstanceResponse)
+@router.post(
+    "/{instance_id}/start", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED
+)
 def start_instance(
     instance_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provisioner: Provisioner = Depends(get_provisioner),
-) -> Instance:
-    """Start a stopped compute instance."""
+    cache: CacheBackend = Depends(get_cache),
+    job_queue: JobQueueBackend = Depends(get_job_queue),
+) -> Job:
+    """Enqueue an async start job for a stopped compute instance."""
     instance = _get_owned_instance(instance_id, current_user, db)
     if not instance.container_id:
         raise HTTPException(
@@ -213,66 +200,38 @@ def start_instance(
             detail="Instance has no container to start",
         )
 
-    job = Job(user_id=current_user.id, instance_id=instance.id, action="start", status="running")
+    instance.status = "starting"
+    job = Job(user_id=current_user.id, instance_id=instance.id, action="start", status="pending")
     db.add(job)
     db.commit()
+    db.refresh(job)
 
-    try:
-        new_status = provisioner.start(
-            instance.container_id,
-            instance_id=str(instance.id),
-            user_id=str(current_user.id),
-        )
-    except ProvisioningError as exc:
-        job.status = "failed"
-        job.error_message = str(exc)
-        job.completed_at = datetime.now(UTC)
-        db.commit()
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-
-    instance.status = new_status
-    job.status = "succeeded"
-    job.completed_at = datetime.now(UTC)
-    db.commit()
-    db.refresh(instance)
-    return instance
+    invalidate_user_caches(cache, str(instance.user_id))
+    job_queue.enqueue_start(str(job.id))
+    return job
 
 
-@router.delete("/{instance_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{instance_id}", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 def terminate_instance(
     instance_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provisioner: Provisioner = Depends(get_provisioner),
-) -> None:
-    """Terminate an instance by removing its container and marking it terminated.
-
-    Why soft-delete in DB after removing the container: Preserves usage history
-    for Phase 4 billing/metering while immediately removing the container and
-    hiding the instance from active listings.
-    """
+    cache: CacheBackend = Depends(get_cache),
+    job_queue: JobQueueBackend = Depends(get_job_queue),
+) -> Job:
+    """Enqueue an async terminate job that removes the container and marks it terminated."""
     instance = _get_owned_instance(instance_id, current_user, db)
+    instance.status = "terminating"
     job = Job(
         user_id=current_user.id,
         instance_id=instance.id,
         action="terminate",
-        status="running",
+        status="pending",
     )
     db.add(job)
     db.commit()
+    db.refresh(job)
 
-    if instance.container_id:
-        try:
-            provisioner.terminate(instance.container_id, instance_id=str(instance.id))
-        except ProvisioningError as exc:
-            job.status = "failed"
-            job.error_message = str(exc)
-            job.completed_at = datetime.now(UTC)
-            db.commit()
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-
-    instance.status = "terminated"
-    instance.terminated_at = datetime.now(UTC)
-    job.status = "succeeded"
-    job.completed_at = datetime.now(UTC)
-    db.commit()
+    invalidate_user_caches(cache, str(instance.user_id))
+    job_queue.enqueue_terminate(str(job.id))
+    return job

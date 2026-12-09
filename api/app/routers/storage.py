@@ -5,10 +5,11 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import get_read_db
 from app.models import User
 from app.schemas import BucketResponse, StorageListResponse, StorageObjectInfo
 from app.security import get_current_user
+from app.services.cache_service import CacheBackend, get_cache, quota_cache_key
 from app.services.quotas import get_or_create_quota
 from app.services.storage_service import (
     ObjectNotFoundError,
@@ -36,7 +37,7 @@ def create_bucket(
 @router.get("/objects", response_model=StorageListResponse)
 def list_objects(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
     storage: StorageBackend = Depends(get_storage_service),
 ) -> StorageListResponse:
     """List all objects in the user's bucket along with storage quota usage."""
@@ -69,8 +70,9 @@ async def upload_object(
     file: UploadFile = File(...),
     key: str | None = Form(default=None),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_db),
     storage: StorageBackend = Depends(get_storage_service),
+    cache: CacheBackend = Depends(get_cache),
 ) -> StorageObjectInfo:
     """Upload a file into the user's MinIO bucket if within storage quota."""
     target_key = key or file.filename or ""
@@ -109,6 +111,7 @@ async def upload_object(
     except StorageError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    cache.delete(quota_cache_key(str(current_user.id)))
     return StorageObjectInfo(
         key=uploaded.key,
         size_bytes=uploaded.size_bytes,
@@ -144,6 +147,7 @@ def delete_object(
     key: str,
     current_user: User = Depends(get_current_user),
     storage: StorageBackend = Depends(get_storage_service),
+    cache: CacheBackend = Depends(get_cache),
 ) -> None:
     """Delete an object from the authenticated user's bucket."""
     try:
@@ -152,3 +156,4 @@ def delete_object(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except StorageError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    cache.delete(quota_cache_key(str(current_user.id)))
