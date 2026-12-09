@@ -251,3 +251,30 @@ th {
 .hidden {
   display: none;
 }
+
+.quota-text {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.upload-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1.5fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.upload-row input {
+  margin-bottom: 0;
+}
+
+.instance-link {
+  color: #60a5fa;
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+.instance-link:hover {
+  text-decoration: underline;
+}

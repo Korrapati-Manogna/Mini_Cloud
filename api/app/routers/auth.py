@@ -9,7 +9,15 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.models import Quota, User
-from app.schemas import LoginRequest, RefreshRequest, SignupRequest, TokenResponse, UserResponse
+from app.schemas import (
+    LoginRequest,
+    QuotaUpdateRequest,
+    QuotaUsageResponse,
+    RefreshRequest,
+    SignupRequest,
+    TokenResponse,
+    UserResponse,
+)
 from app.security import (
     create_access_token,
     create_refresh_token,
@@ -18,6 +26,8 @@ from app.security import (
     hash_password,
     verify_password,
 )
+from app.services.quotas import count_active_instances, get_or_create_quota
+from app.services.storage_service import StorageBackend, StorageError, get_storage_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -100,3 +110,62 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)) -> Tok
 def me(current_user: User = Depends(get_current_user)) -> User:
     """Return the authenticated user's profile."""
     return current_user
+
+
+@router.get("/quota", response_model=QuotaUsageResponse)
+def get_my_quota(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: StorageBackend = Depends(get_storage_service),
+) -> QuotaUsageResponse:
+    """Return the authenticated user's compute and storage quotas alongside current usage."""
+    quota = get_or_create_quota(db, current_user.id)
+    active_instances = count_active_instances(db, current_user.id)
+    try:
+        used_storage_bytes = storage.total_used_bytes(current_user.id)
+    except StorageError:
+        used_storage_bytes = 0
+    return QuotaUsageResponse(
+        max_instances=quota.max_instances,
+        active_instances=active_instances,
+        max_storage_mb=quota.max_storage_mb,
+        used_storage_bytes=used_storage_bytes,
+    )
+
+
+@router.patch("/users/{user_id}/quota", response_model=QuotaUsageResponse)
+def update_user_quota(
+    user_id: uuid.UUID,
+    payload: QuotaUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: StorageBackend = Depends(get_storage_service),
+) -> QuotaUsageResponse:
+    """Admin-only endpoint to adjust a user's compute or storage quota limits."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required to modify quotas",
+        )
+    target_user = db.get(User, user_id)
+    if target_user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    quota = get_or_create_quota(db, user_id)
+    if payload.max_instances is not None:
+        quota.max_instances = payload.max_instances
+    if payload.max_storage_mb is not None:
+        quota.max_storage_mb = payload.max_storage_mb
+    db.commit()
+    db.refresh(quota)
+
+    try:
+        used_storage_bytes = storage.total_used_bytes(user_id)
+    except StorageError:
+        used_storage_bytes = 0
+    return QuotaUsageResponse(
+        max_instances=quota.max_instances,
+        active_instances=count_active_instances(db, user_id),
+        max_storage_mb=quota.max_storage_mb,
+        used_storage_bytes=used_storage_bytes,
+    )

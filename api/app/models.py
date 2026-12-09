@@ -73,6 +73,8 @@ class Instance(Base):
     instance_type: Mapped[str] = mapped_column(String(32), nullable=False)
     image: Mapped[str] = mapped_column(String(128), nullable=False)
     container_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    network_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True, nullable=False)
     cpu_limit: Mapped[float] = mapped_column(Float, nullable=False)
     memory_limit_mb: Mapped[int] = mapped_column(Integer, nullable=False)

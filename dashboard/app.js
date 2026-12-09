@@ -15,6 +15,11 @@ const authSubmitBtn = document.getElementById("auth-submit-btn");
 const launchForm = document.getElementById("launch-form");
 const refreshBtn = document.getElementById("refresh-btn");
 const instancesBody = document.getElementById("instances-body");
+const instanceQuotaBadge = document.getElementById("instance-quota-badge");
+const storageQuotaBadge = document.getElementById("storage-quota-badge");
+const storageRefreshBtn = document.getElementById("storage-refresh-btn");
+const uploadForm = document.getElementById("upload-form");
+const objectsBody = document.getElementById("objects-body");
 
 function showAlert(message, type = "ok") {
   alertBox.textContent = message;
@@ -41,7 +46,9 @@ function clearTokens() {
 }
 
 async function apiFetch(path, options = {}, retryOn401 = true) {
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const isFormData = options.body instanceof FormData;
+  const baseHeaders = isFormData ? {} : { "Content-Type": "application/json" };
+  const headers = { ...baseHeaders, ...(options.headers || {}) };
   const token = getAccessToken();
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
@@ -179,7 +186,7 @@ function renderInstances(items) {
   if (!items.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 7;
+    td.colSpan = 8;
     td.className = "empty";
     td.textContent = "No active instances yet. Launch one above.";
     tr.appendChild(td);
@@ -208,6 +215,19 @@ function renderInstances(items) {
     pill.textContent = inst.status;
     statusTd.appendChild(pill);
 
+    const urlTd = document.createElement("td");
+    if (inst.url && inst.status === "running") {
+      const link = document.createElement("a");
+      link.href = inst.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.className = "instance-link";
+      link.textContent = inst.url.replace(/^https?:\/\//, "");
+      urlTd.appendChild(link);
+    } else {
+      urlTd.textContent = "-";
+    }
+
     const cidTd = document.createElement("td");
     cidTd.textContent = inst.container_id ? inst.container_id.slice(0, 12) : "-";
 
@@ -232,10 +252,136 @@ function renderInstances(items) {
     termBtn.addEventListener("click", () => instanceAction(inst.id, "terminate"));
     actionsTd.appendChild(termBtn);
 
-    tr.append(nameTd, typeTd, limitsTd, imageTd, statusTd, cidTd, actionsTd);
+    tr.append(nameTd, typeTd, limitsTd, imageTd, statusTd, urlTd, cidTd, actionsTd);
     instancesBody.appendChild(tr);
   }
 }
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function renderObjects(data) {
+  storageQuotaBadge.textContent = `Bucket: ${data.bucket_name} | ${formatBytes(data.used_bytes)} / ${data.max_storage_mb} MB`;
+  objectsBody.innerHTML = "";
+  if (!data.items.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 4;
+    td.className = "empty";
+    td.textContent = "No objects in your bucket yet.";
+    tr.appendChild(td);
+    objectsBody.appendChild(tr);
+    return;
+  }
+
+  for (const obj of data.items) {
+    const tr = document.createElement("tr");
+    const keyTd = document.createElement("td");
+    keyTd.textContent = obj.key;
+
+    const sizeTd = document.createElement("td");
+    sizeTd.textContent = formatBytes(obj.size_bytes);
+
+    const modTd = document.createElement("td");
+    modTd.textContent = obj.last_modified ? new Date(obj.last_modified).toLocaleString() : "-";
+
+    const actionsTd = document.createElement("td");
+    const dlBtn = document.createElement("button");
+    dlBtn.className = "btn btn-secondary btn-sm";
+    dlBtn.textContent = "Download";
+    dlBtn.addEventListener("click", () => downloadObject(obj.key));
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "btn btn-danger btn-sm";
+    delBtn.textContent = "Delete";
+    delBtn.addEventListener("click", () => deleteObject(obj.key));
+
+    actionsTd.append(dlBtn, delBtn);
+    tr.append(keyTd, sizeTd, modTd, actionsTd);
+    objectsBody.appendChild(tr);
+  }
+}
+
+async function loadQuota() {
+  const res = await apiFetch("/auth/quota");
+  if (!res.ok) return;
+  const quota = await res.json();
+  instanceQuotaBadge.textContent = `${quota.active_instances} / ${quota.max_instances} active instances`;
+}
+
+async function loadObjects() {
+  const res = await apiFetch("/storage/objects");
+  if (!res.ok) return;
+  const data = await res.json();
+  renderObjects(data);
+}
+
+async function downloadObject(key) {
+  const encoded = key.split("/").map(encodeURIComponent).join("/");
+  const res = await apiFetch(`/storage/objects/${encoded}`);
+  if (!res.ok) {
+    showAlert("Failed to download object", "error");
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = key.split("/").pop() || "download";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function deleteObject(key) {
+  clearAlert();
+  const encoded = key.split("/").map(encodeURIComponent).join("/");
+  const res = await apiFetch(`/storage/objects/${encoded}`, { method: "DELETE" });
+  if (!res.ok) {
+    showAlert("Failed to delete object", "error");
+    return;
+  }
+  showAlert(`Deleted "${key}".`);
+  await loadObjects();
+}
+
+storageRefreshBtn.addEventListener("click", loadObjects);
+
+uploadForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  clearAlert();
+  const fileInput = document.getElementById("file-input");
+  const keyInput = document.getElementById("object-key-input");
+  if (!fileInput.files.length) return;
+
+  const formData = new FormData();
+  formData.append("file", fileInput.files[0]);
+  if (keyInput.value.trim()) {
+    formData.append("key", keyInput.value.trim());
+  }
+
+  const btn = document.getElementById("upload-btn");
+  btn.disabled = true;
+  btn.textContent = "Uploading...";
+  try {
+    const res = await apiFetch("/storage/objects", { method: "POST", body: formData });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showAlert(data.detail || "Upload failed", "error");
+      return;
+    }
+    showAlert(`Uploaded "${data.key}" (${formatBytes(data.size_bytes)})`);
+    uploadForm.reset();
+    await loadObjects();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Upload Object";
+  }
+});
 
 async function loadInstances() {
   const res = await apiFetch("/instances");
@@ -247,6 +393,7 @@ async function loadInstances() {
   }
   const data = await res.json();
   renderInstances(data.items);
+  await loadQuota();
 }
 
 async function enterDashboard() {
@@ -261,7 +408,7 @@ async function enterDashboard() {
   logoutBtn.classList.remove("hidden");
   authSection.classList.add("hidden");
   dashboardSection.classList.remove("hidden");
-  await loadInstances();
+  await Promise.all([loadInstances(), loadObjects()]);
 }
 
 if (getAccessToken()) {

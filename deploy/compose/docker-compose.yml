@@ -13,6 +13,23 @@ services:
       timeout: 3s
       retries: 10
 
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minicloud_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minicloud_minio_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build:
       context: ../..
@@ -29,13 +46,38 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
       DEFAULT_INSTANCE_IMAGE: ${DEFAULT_INSTANCE_IMAGE:-nginxinc/nginx-unprivileged:alpine}
       DOCKER_CONTAINER_PREFIX: ${DOCKER_CONTAINER_PREFIX:-minicloud-vm}
+      DOCKER_NETWORK_PREFIX: ${DOCKER_NETWORK_PREFIX:-minicloud-net}
+      PROXY_CONTAINER_NAME: ${PROXY_CONTAINER_NAME:-minicloud-proxy}
+      PROXY_CONF_DIR: /etc/nginx/conf.d/instances
+      INSTANCE_DOMAIN_SUFFIX: ${INSTANCE_DOMAIN_SUFFIX:-localhost}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minicloud_minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minicloud_minio_secret}
+      MINIO_SECURE: "false"
+      MINIO_BUCKET_PREFIX: ${MINIO_BUCKET_PREFIX:-minicloud}
     volumes:
-      # Phase 1 MVP only: API talks to Docker Engine to provision user containers.
+      # Phase 1-2 only: API talks to Docker Engine to provision user containers.
       # Phase 3 moves this mount exclusively to the Celery worker container.
       - /var/run/docker.sock:/var/run/docker.sock
+      - proxy_conf:/etc/nginx/conf.d/instances
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  proxy:
+    image: nginx:1.27-alpine
+    container_name: ${PROXY_CONTAINER_NAME:-minicloud-proxy}
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - proxy_conf:/etc/nginx/conf.d/instances
+    depends_on:
+      - api
 
 volumes:
   postgres_data:
+  minio_data:
+  proxy_conf:

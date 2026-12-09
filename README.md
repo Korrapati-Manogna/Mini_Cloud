@@ -2,12 +2,19 @@
 
 A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWatch, ELB, Auto Scaling, and Billing), built phase by phase to demonstrate stateless horizontal scaling, async job queues, observability, and Infrastructure as Code.
 
-## Current Status: Phase 1 (MVP)
+## Current Status: Phase 2 (Storage & Networking)
 
+### Phase 1 (MVP)
 - **FastAPI API (`api/`)**: JWT authentication (`POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`) and compute instance lifecycle (`POST /instances`, `GET /instances`, `GET /instances/{id}`, `POST /instances/{id}/stop`, `POST /instances/{id}/start`, `DELETE /instances/{id}`).
 - **PostgreSQL + Alembic (`api/alembic/`)**: Schema for `users`, `quotas`, `instances`, and `jobs`.
 - **Docker Provisioner (`api/app/services/docker_provisioner.py`)**: Launches isolated containers (`small`, `medium`, `large`) with strict CPU (`nano_cpus`) and memory (`mem_limit`, `memswap_limit`) limits, `cap_drop=["ALL"]`, `privileged=False`, and `no-new-privileges`.
 - **Minimal Dashboard (`dashboard/`)**: Plain HTML/CSS/JS console served at `/` for signing up, logging in, launching instances, and managing running containers.
+
+### Phase 2 (Storage & Networking)
+- **MinIO Object Storage (`api/app/routers/storage.py`)**: Per-user buckets (`minicloud-<user_id>`) with `POST /storage/bucket`, `GET /storage/objects`, `POST /storage/objects`, `GET /storage/objects/{key}`, and `DELETE /storage/objects/{key}`.
+- **Per-User Network Isolation**: Each user's containers run exclusively on an isolated Docker bridge network (`minicloud-net-<user_id>`) so containers owned by different users cannot reach one another.
+- **Nginx Reverse Proxy (`deploy/compose/nginx/nginx.conf`)**: Routes `http://localhost/` to the dashboard/API and `http://instance-<id>.localhost/` to each running container.
+- **Quota Enforcement (`api/app/services/quotas.py`)**: Enforces `max_instances` (`403`) on launch and `max_storage_mb` (`413`) on object uploads, plus `GET /auth/quota` and admin `PATCH /auth/users/{user_id}/quota`.
 
 ## Quick Start (One Command)
 
@@ -15,13 +22,14 @@ A self-service cloud platform mimicking core AWS concepts (EC2, S3, IAM, CloudWa
    ```bash
    cp .env.example .env
    ```
-2. Start PostgreSQL and the FastAPI platform (runs Alembic migrations automatically):
+2. Start PostgreSQL, MinIO, FastAPI, and Nginx (runs Alembic migrations automatically):
    ```bash
    docker compose up --build
    ```
 3. Open:
-   - Dashboard: http://localhost:8000/
-   - Interactive API Docs: http://localhost:8000/docs
+   - Dashboard (via Nginx): http://localhost/ (or direct API: http://localhost:8000/)
+   - Interactive API Docs: http://localhost/docs
+   - MinIO Console: http://localhost:9001/
 
 ## Running Tests & Linter Locally
 
@@ -38,4 +46,6 @@ pytest
 
 - **Argon2 (`argon2-cffi`) + PyJWT**: Used instead of `passlib`/`python-jose` for clean Python 3.12+ compatibility and memory-hard password hashing.
 - **Unprivileged Default Container Image (`nginxinc/nginx-unprivileged:alpine`)**: Chosen over root `nginx:alpine` so user-launched containers run as non-root with `cap_drop=["ALL"]` and `no-new-privileges:true` without requiring root `chown`/port-80 capabilities.
+- **Chainguard MinIO Image (`cgr.dev/chainguard/minio:latest`)**: Used instead of `minio/minio:latest` because official `minio/minio` community images were removed from Docker Hub/Quay anonymous access.
+- **MinIO Python SDK (`minio`)**: Chosen over `boto3` to keep the API container image lean while targeting the S3-compatible MinIO endpoint.
 - **Root `docker-compose.yml` `include`**: Keeps the Compose stack organized under `deploy/compose/` while preserving single-command `docker compose up` from the repository root.

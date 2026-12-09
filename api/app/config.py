@@ -27,9 +27,22 @@ class Settings(BaseSettings):
     # Database URL (PostgreSQL in Compose, overridable to SQLite in unit tests)
     database_url: str = "postgresql+psycopg://minicloud:minicloud_dev_password@postgres:5432/minicloud"
 
-    # Docker provisioning defaults
+    # Docker provisioning & per-user network isolation defaults
     default_instance_image: str = "nginxinc/nginx-unprivileged:alpine"
     docker_container_prefix: str = "minicloud-vm"
+    docker_network_prefix: str = "minicloud-net"
+
+    # Reverse proxy (Nginx) routing for instance-<id>.localhost
+    proxy_container_name: str = "minicloud-proxy"
+    proxy_conf_dir: str = "/etc/nginx/conf.d/instances"
+    instance_domain_suffix: str = "localhost"
+
+    # Object storage (MinIO S3-compatible)
+    minio_endpoint: str = "minio:9000"
+    minio_access_key: str = "minicloud_minio"
+    minio_secret_key: str = "minicloud_minio_secret"
+    minio_secure: bool = False
+    minio_bucket_prefix: str = "minicloud"
 
     # Optional override for dashboard directory path (defaults to repo_root/dashboard)
     dashboard_dir: str = str(Path(__file__).resolve().parents[2] / "dashboard")

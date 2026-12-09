@@ -72,7 +72,10 @@
 
       <div class="card">
         <div class="card-header">
-          <h2>Your Instances</h2>
+          <div>
+            <h2>Your Instances</h2>
+            <span id="instance-quota-badge" class="quota-text"></span>
+          </div>
           <button id="refresh-btn" class="btn btn-secondary" type="button">Refresh</button>
         </div>
         <div class="table-wrap">
@@ -84,12 +87,43 @@
                 <th>Limits</th>
                 <th>Image</th>
                 <th>Status</th>
+                <th>URL</th>
                 <th>Container ID</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="instances-body">
-              <tr><td colspan="7" class="empty">No instances running yet.</td></tr>
+              <tr><td colspan="8" class="empty">No instances running yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Object Storage (S3 / MinIO)</h2>
+            <span id="storage-quota-badge" class="quota-text"></span>
+          </div>
+          <button id="storage-refresh-btn" class="btn btn-secondary" type="button">Refresh</button>
+        </div>
+        <form id="upload-form" class="upload-row">
+          <input id="file-input" type="file" required />
+          <input id="object-key-input" type="text" placeholder="Optional object key (defaults to filename)" />
+          <button id="upload-btn" class="btn btn-primary" type="submit">Upload Object</button>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Object Key</th>
+                <th>Size</th>
+                <th>Last Modified</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="objects-body">
+              <tr><td colspan="4" class="empty">No objects uploaded yet.</td></tr>
             </tbody>
           </table>
         </div>

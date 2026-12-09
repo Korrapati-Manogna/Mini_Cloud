@@ -18,6 +18,7 @@ from app.schemas import (
 )
 from app.security import get_current_user
 from app.services.docker_provisioner import Provisioner, ProvisioningError, get_provisioner
+from app.services.quotas import count_active_instances, get_or_create_quota
 
 router = APIRouter(prefix="/instances", tags=["instances"])
 
@@ -64,6 +65,17 @@ def launch_instance(
             detail=f"Unsupported image. Allowed images: {', '.join(ALLOWED_IMAGES)}",
         )
 
+    quota = get_or_create_quota(db, current_user.id)
+    active_count = count_active_instances(db, current_user.id)
+    if active_count >= quota.max_instances:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Instance quota exceeded: {active_count}/{quota.max_instances} "
+                "active instances in use"
+            ),
+        )
+
     spec = INSTANCE_SPECS[payload.instance_type]
     instance = Instance(
         user_id=current_user.id,
@@ -107,6 +119,8 @@ def launch_instance(
         ) from exc
 
     instance.container_id = result.container_id
+    instance.network_name = result.network_name
+    instance.url = result.url
     instance.status = result.status
     job.status = "succeeded"
     job.completed_at = datetime.now(UTC)
@@ -168,7 +182,7 @@ def stop_instance(
     db.commit()
 
     try:
-        new_status = provisioner.stop(instance.container_id)
+        new_status = provisioner.stop(instance.container_id, instance_id=str(instance.id))
     except ProvisioningError as exc:
         job.status = "failed"
         job.error_message = str(exc)
@@ -204,7 +218,11 @@ def start_instance(
     db.commit()
 
     try:
-        new_status = provisioner.start(instance.container_id)
+        new_status = provisioner.start(
+            instance.container_id,
+            instance_id=str(instance.id),
+            user_id=str(current_user.id),
+        )
     except ProvisioningError as exc:
         job.status = "failed"
         job.error_message = str(exc)
@@ -245,7 +263,7 @@ def terminate_instance(
 
     if instance.container_id:
         try:
-            provisioner.terminate(instance.container_id)
+            provisioner.terminate(instance.container_id, instance_id=str(instance.id))
         except ProvisioningError as exc:
             job.status = "failed"
             job.error_message = str(exc)

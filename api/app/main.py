@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.routers import auth, instances
+from app.routers import auth, instances, storage
 from app.schemas import ErrorResponse
 
 settings = get_settings()
@@ -54,6 +54,7 @@ def healthz() -> dict[str, str]:
 
 app.include_router(auth.router)
 app.include_router(instances.router)
+app.include_router(storage.router)
 
 # Serve the minimal Phase 1 dashboard directly from FastAPI so one command starts
 # the entire platform without needing an extra reverse-proxy container yet.

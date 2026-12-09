@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Job, User
+from app.models import Job, Quota, User
 from tests.conftest import FakeProvisioner
 
 
@@ -44,6 +44,8 @@ def test_instance_lifecycle_and_resource_limits(
     assert inst["status"] == "running"
     assert inst["cpu_limit"] == 1.0
     assert inst["memory_limit_mb"] == 512
+    assert inst["network_name"].startswith("minicloud-net-")
+    assert inst["url"].endswith(".localhost")
     assert inst["container_id"] in fake_provisioner.containers
     assert fake_provisioner.containers[inst["container_id"]]["cpu_limit"] == 1.0
     assert fake_provisioner.containers[inst["container_id"]]["memory_limit_mb"] == 512
@@ -141,3 +143,29 @@ def test_invalid_image_rejected_and_provisioning_failure_recorded(
     assert job is not None
     assert job.status == "failed"
     assert "Simulated Docker failure" in (job.error_message or "")
+
+
+def test_instance_quota_enforced_and_reclaimed_on_terminate(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _signup_and_headers(client, "quota-user@example.com")
+    user = db_session.scalar(select(User).where(User.email == "quota-user@example.com"))
+    assert user is not None
+    quota = db_session.scalar(select(Quota).where(Quota.user_id == user.id))
+    assert quota is not None
+    quota.max_instances = 2
+    db_session.commit()
+
+    first = client.post("/instances", headers=headers, json={"name": "vm-1"})
+    second = client.post("/instances", headers=headers, json={"name": "vm-2"})
+    assert first.status_code == 201
+    assert second.status_code == 201
+
+    third = client.post("/instances", headers=headers, json={"name": "vm-3"})
+    assert third.status_code == 403
+    assert "Instance quota exceeded" in third.json()["detail"]
+
+    # Terminating one instance frees quota capacity.
+    assert client.delete(f"/instances/{first.json()['id']}", headers=headers).status_code == 204
+    retry = client.post("/instances", headers=headers, json={"name": "vm-3"})
+    assert retry.status_code == 201

@@ -89,6 +89,8 @@ class InstanceResponse(BaseModel):
     instance_type: str
     image: str
     container_id: str | None
+    network_name: str | None = None
+    url: str | None = None
     status: str
     cpu_limit: float
     memory_limit_mb: int
@@ -108,3 +110,44 @@ class ErrorResponse(BaseModel):
 
     detail: str
     error_code: str
+
+
+class QuotaUsageResponse(BaseModel):
+    """Current resource usage alongside per-user quota ceilings."""
+
+    max_instances: int
+    active_instances: int
+    max_storage_mb: int
+    used_storage_bytes: int
+
+
+class QuotaUpdateRequest(BaseModel):
+    """Admin payload to adjust a user's quotas."""
+
+    max_instances: int | None = Field(default=None, ge=0, le=100)
+    max_storage_mb: int | None = Field(default=None, ge=0, le=102400)
+
+
+class BucketResponse(BaseModel):
+    """Result of creating/ensuring a user's object storage bucket."""
+
+    bucket_name: str
+    created: bool
+
+
+class StorageObjectInfo(BaseModel):
+    """Metadata for a single object stored in a user's bucket."""
+
+    key: str
+    size_bytes: int
+    last_modified: datetime | None = None
+    etag: str | None = None
+
+
+class StorageListResponse(BaseModel):
+    """Bucket listing paired with storage quota usage."""
+
+    bucket_name: str
+    used_bytes: int
+    max_storage_mb: int
+    items: list[StorageObjectInfo]
