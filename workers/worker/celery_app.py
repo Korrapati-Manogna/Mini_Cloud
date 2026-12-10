@@ -15,6 +15,7 @@ settings = get_settings()
 celery_app = Celery(
     "minicloud_worker",
     broker=settings.celery_broker_url,
+    backend=settings.celery_broker_url,
     include=["worker.tasks"],
 )
 

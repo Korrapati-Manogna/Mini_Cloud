@@ -29,6 +29,11 @@ def test_healthz_readyz_request_id_and_dashboard(client: TestClient) -> None:
     dash = client.get("/")
     assert dash.status_code == 200
     assert "Mini Cloud Console" in dash.text
+    assert "/static/favicon.svg" in dash.text
+
+    favicon = client.get("/favicon.ico")
+    assert favicon.status_code == 200
+    assert len(favicon.content) > 0
 
 
 def test_async_instance_lifecycle_returns_202_and_polls_job(

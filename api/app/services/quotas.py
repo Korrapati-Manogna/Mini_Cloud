@@ -5,16 +5,22 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import Instance, Quota
 
 ACTIVE_INSTANCE_STATUSES = ("pending", "running", "stopped")
 
 
 def get_or_create_quota(db: Session, user_id: uuid.UUID) -> Quota:
-    """Return the user's Quota row, creating defaults if absent."""
+    """Return the user's Quota row, creating env-configured defaults if absent."""
     quota = db.scalar(select(Quota).where(Quota.user_id == user_id))
     if quota is None:
-        quota = Quota(user_id=user_id)
+        settings = get_settings()
+        quota = Quota(
+            user_id=user_id,
+            max_instances=settings.default_max_instances,
+            max_storage_mb=settings.default_max_storage_mb,
+        )
         db.add(quota)
         db.commit()
         db.refresh(quota)

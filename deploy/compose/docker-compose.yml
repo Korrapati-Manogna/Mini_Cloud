@@ -119,18 +119,6 @@ services:
       timeout: 3s
       retries: 10
 
-  migrate:
-    build:
-      context: ../..
-      dockerfile: api/Dockerfile
-    command: ["alembic", "upgrade", "head"]
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: "no"
-
   api:
     build:
       context: ../..
@@ -141,12 +129,22 @@ services:
       APP_NAME: ${APP_NAME:-Mini Cloud}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      REGION_CODE: ${REGION_CODE:-us-east-1}
+      REGION_NAME: ${REGION_NAME:-US East (Local Docker)}
+      AVAILABILITY_ZONE: ${AVAILABILITY_ZONE:-us-east-1a}
+      CURRENCY: ${CURRENCY:-USD}
+      DEFAULT_MAX_INSTANCES: ${DEFAULT_MAX_INSTANCES:-5}
+      DEFAULT_MAX_STORAGE_MB: ${DEFAULT_MAX_STORAGE_MB:-1024}
+      GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3000}
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-http://localhost:9090}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-insecure-secret-change-in-env}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@pgbouncer:6432/${POSTGRES_DB:-minicloud}
       READ_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@pgbouncer-ro:6432/${POSTGRES_DB:-minicloud}
+      DIRECT_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minicloud}:${POSTGRES_PASSWORD:-minicloud_dev_password}@postgres:5432/${POSTGRES_DB:-minicloud}
+      RUN_MIGRATIONS_ON_STARTUP: "true"
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
       CELERY_QUEUE_NAME: ${CELERY_QUEUE_NAME:-minicloud_jobs}
@@ -161,8 +159,8 @@ services:
       MINIO_BUCKET_PREFIX: ${MINIO_BUCKET_PREFIX:-minicloud}
     # Security: API replicas are completely stateless and NEVER mount docker.sock.
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
       pgbouncer:
         condition: service_healthy
       pgbouncer-ro:
@@ -199,8 +197,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - proxy_conf:/etc/nginx/conf.d/instances
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      api:
+        condition: service_healthy
       pgbouncer:
         condition: service_healthy
       redis:

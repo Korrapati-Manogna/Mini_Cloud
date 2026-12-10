@@ -26,11 +26,35 @@ class JobQueueBackend(Protocol):
 
     def enqueue_terminate(self, job_id: str) -> None: ...
 
+    def enqueue_reboot(self, job_id: str) -> None: ...
+
+    def enqueue_snapshot(self, snapshot_id: str) -> None: ...
+
+    def fetch_container_logs(self, container_id: str, tail: int = 100) -> str: ...
+
+    def enqueue_rds_launch(self, db_id: str, password: str) -> None: ...
+
+    def enqueue_rds_terminate(self, container_id: str | None) -> None: ...
+
+    def invoke_lambda_sync(
+        self, invocation_id: str, payload_json: str, timeout_sec: int = 15
+    ) -> None: ...
+
+    def enqueue_ecs_launch(self, service_id: str) -> None: ...
+
+    def enqueue_ecs_terminate(self, container_ids: list[str]) -> None: ...
+
+    def run_ssm_command(self, command_id: str) -> None: ...
+
 
 @lru_cache
 def _celery_client() -> Celery:
     settings = get_settings()
-    app = Celery("minicloud_api", broker=settings.celery_broker_url)
+    app = Celery(
+        "minicloud_api",
+        broker=settings.celery_broker_url,
+        backend=settings.celery_broker_url,
+    )
     app.conf.task_default_queue = settings.celery_queue_name
     app.conf.broker_pool_limit = 10
     return app
@@ -66,6 +90,62 @@ class CeleryJobQueue:
 
     def enqueue_terminate(self, job_id: str) -> None:
         self._send("minicloud.provision_terminate", job_id)
+
+    def enqueue_reboot(self, job_id: str) -> None:
+        self._send("minicloud.provision_reboot", job_id)
+
+    def enqueue_snapshot(self, snapshot_id: str) -> None:
+        self._send("minicloud.provision_snapshot", snapshot_id)
+
+    def fetch_container_logs(self, container_id: str, tail: int = 100) -> str:
+        res = _celery_client().send_task(
+            "minicloud.fetch_container_logs",
+            args=[container_id, tail],
+            queue=self._settings.celery_queue_name,
+        )
+        return str(res.get(timeout=8))
+
+    def enqueue_rds_launch(self, db_id: str, password: str) -> None:
+        _celery_client().send_task(
+            "minicloud.provision_rds_launch",
+            args=[db_id, password],
+            queue=self._settings.celery_queue_name,
+        )
+
+    def enqueue_rds_terminate(self, container_id: str | None) -> None:
+        _celery_client().send_task(
+            "minicloud.provision_rds_terminate",
+            args=[container_id],
+            queue=self._settings.celery_queue_name,
+        )
+
+    def invoke_lambda_sync(
+        self, invocation_id: str, payload_json: str, timeout_sec: int = 15
+    ) -> None:
+        res = _celery_client().send_task(
+            "minicloud.invoke_lambda",
+            args=[invocation_id, payload_json],
+            queue=self._settings.celery_queue_name,
+        )
+        res.get(timeout=max(5, timeout_sec + 5))
+
+    def enqueue_ecs_launch(self, service_id: str) -> None:
+        self._send("minicloud.provision_ecs_service", service_id)
+
+    def enqueue_ecs_terminate(self, container_ids: list[str]) -> None:
+        _celery_client().send_task(
+            "minicloud.terminate_ecs_service",
+            args=[container_ids],
+            queue=self._settings.celery_queue_name,
+        )
+
+    def run_ssm_command(self, command_id: str) -> None:
+        res = _celery_client().send_task(
+            "minicloud.ssm_run_command",
+            args=[command_id],
+            queue=self._settings.celery_queue_name,
+        )
+        res.get(timeout=12)
 
 
 def get_job_queue() -> JobQueueBackend:

@@ -17,6 +17,23 @@ class Settings(BaseSettings):
     environment: str = "development"
     log_level: str = "INFO"
 
+    # Region & platform metadata (driven from environment rather than UI constants)
+    region_code: str = "us-east-1"
+    region_name: str = "US East (Local Docker)"
+    availability_zone: str = "us-east-1a"
+    currency: str = "USD"
+
+    # Default per-tenant quotas applied on signup
+    default_max_instances: int = 5
+    default_max_storage_mb: int = 1024
+
+    # Observability UI URLs served dynamically to the Console
+    grafana_url: str = "http://localhost:3000"
+    prometheus_url: str = "http://localhost:9090"
+
+    # Instance validation policy
+    instance_name_pattern: str = r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+
     # JWT settings: short-lived access tokens + longer-lived refresh tokens
     # reduce blast radius if an access token is leaked.
     jwt_secret_key: str = "dev-only-insecure-secret-change-in-env"
@@ -29,6 +46,9 @@ class Settings(BaseSettings):
         "postgresql+psycopg://minicloud:minicloud_dev_password@pgbouncer:6432/minicloud"
     )
     read_database_url: str = ""
+    # Direct PostgreSQL URL bypassing PgBouncer transaction pooling for schema migrations
+    direct_database_url: str = ""
+    run_migrations_on_startup: bool = False
 
     # Redis cache, rate limiting, and Celery broker
     redis_url: str = "redis://redis:6379/0"

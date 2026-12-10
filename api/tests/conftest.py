@@ -24,7 +24,15 @@ from app.services.storage_service import (
 )
 from worker.docker_provisioner import ContainerResult, ProvisioningError
 from worker.tasks import (
+    process_ecs_launch_job,
+    process_ecs_terminate_job,
+    process_lambda_invoke,
     process_launch_job,
+    process_rds_launch_job,
+    process_rds_terminate_job,
+    process_reboot_job,
+    process_snapshot_job,
+    process_ssm_command_job,
     process_start_job,
     process_stop_job,
     process_terminate_job,
@@ -47,7 +55,9 @@ class FakeProvisioner:
         image: str,
         cpu_limit: float,
         memory_limit_mb: int,
+        command: str | None = None,
     ) -> ContainerResult:
+        _ = command
         if self.fail_next_launch:
             self.fail_next_launch = False
             raise ProvisioningError("Simulated Docker failure")
@@ -93,6 +103,118 @@ class FakeProvisioner:
 
     def terminate(self, container_id: str, instance_id: str | None = None) -> None:
         self.containers.pop(container_id, None)
+
+    def reboot(self, container_id: str) -> str:
+        if container_id not in self.containers:
+            raise ProvisioningError("Container not found")
+        self.containers[container_id]["status"] = "running"
+        return "running"
+
+    def get_logs(self, container_id: str, tail: int = 100) -> str:
+        if container_id not in self.containers:
+            raise ProvisioningError("Container not found")
+        return f"[fake-logs tail={tail}] container {container_id} healthy"
+
+    def snapshot(self, container_id: str, repo_tag: str) -> int:
+        if container_id not in self.containers:
+            raise ProvisioningError("Container not found")
+        _ = repo_tag
+        return 42
+
+    def launch_rds(
+        self,
+        db_id: str,
+        user_id: str,
+        name: str,
+        engine: str,
+        cpu_limit: float,
+        memory_limit_mb: int,
+        db_name: str,
+        username: str,
+        password: str,
+    ) -> ContainerResult:
+        _ = (db_name, username, password)
+        cid = f"fake-rds-{db_id.replace('-', '')[:12]}"
+        network_name = f"minicloud-net-{user_id}"
+        port = 5432 if engine == "postgres" else 6379
+        endpoint = f"minicloud-vm-rds-{db_id[:8]}:{port}"
+        self.containers[cid] = {
+            "user_id": user_id,
+            "name": name,
+            "engine": engine,
+            "cpu_limit": cpu_limit,
+            "memory_limit_mb": memory_limit_mb,
+            "network_name": network_name,
+            "url": endpoint,
+            "status": "running",
+        }
+        return ContainerResult(
+            container_id=cid,
+            status="running",
+            network_name=network_name,
+            url=endpoint,
+        )
+
+    def run_lambda(
+        self,
+        runtime: str,
+        code: str,
+        payload_json: str,
+        memory_mb: int,
+        timeout_sec: int,
+    ) -> tuple[str, str]:
+        import io
+        import json
+        from contextlib import redirect_stdout
+
+        _ = (memory_mb, timeout_sec)
+        if runtime.startswith("python"):
+            buf = io.StringIO()
+            ns: dict[str, Any] = {}
+            try:
+                with redirect_stdout(buf):
+                    exec(compile(code, "lambda.py", "exec"), ns)
+                    fn = ns.get("handler")
+                    evt = json.loads(payload_json or "{}")
+                    res = fn(evt) if callable(fn) else None
+                    if res is not None:
+                        print(json.dumps(res))
+                return "succeeded", buf.getvalue().strip()
+            except Exception as exc:
+                return "failed", str(exc)
+        return "succeeded", f"simulated-{runtime}-ok"
+
+    def exec_command(self, container_id: str, command: str) -> tuple[int, str]:
+        if container_id not in self.containers:
+            raise ProvisioningError("Container not found")
+        return 0, f"[fake-ssm-exec {container_id}] ran: {command}"
+
+    def launch_ecs_service(
+        self,
+        service_id: str,
+        user_id: str,
+        service_name: str,
+        image_uri: str,
+        desired_count: int,
+        cpu_limit: float,
+        memory_limit_mb: int,
+    ) -> list[str]:
+        cids = []
+        for idx in range(desired_count):
+            res = self.launch(
+                instance_id=f"{service_id}-{idx}",
+                user_id=user_id,
+                name=f"{service_name}-{idx}",
+                image=image_uri,
+                cpu_limit=cpu_limit,
+                memory_limit_mb=memory_limit_mb,
+            )
+            cids.append(res.container_id)
+        return cids
+
+    def terminate_ecs_service(self, container_ids: list[str]) -> None:
+        for cid in container_ids:
+            self.terminate(cid)
 
 
 class FakeCache:
@@ -174,6 +296,50 @@ class FakeJobQueue:
         if self.auto_run:
             process_terminate_job(job_id, self.db, self.provisioner, self.cache)
 
+    def enqueue_reboot(self, job_id: str) -> None:
+        self.enqueued.append(("reboot", job_id))
+        if self.auto_run:
+            process_reboot_job(job_id, self.db, self.provisioner, self.cache)
+
+    def enqueue_snapshot(self, snapshot_id: str) -> None:
+        self.enqueued.append(("snapshot", snapshot_id))
+        if self.auto_run:
+            process_snapshot_job(snapshot_id, self.db, self.provisioner)
+
+    def fetch_container_logs(self, container_id: str, tail: int = 100) -> str:
+        return self.provisioner.get_logs(container_id, tail=tail)
+
+    def enqueue_rds_launch(self, db_id: str, password: str) -> None:
+        self.enqueued.append(("rds_launch", db_id))
+        if self.auto_run:
+            process_rds_launch_job(db_id, password, self.db, self.provisioner)
+
+    def enqueue_rds_terminate(self, container_id: str | None) -> None:
+        self.enqueued.append(("rds_terminate", str(container_id)))
+        if self.auto_run:
+            process_rds_terminate_job(container_id, self.provisioner)
+
+    def invoke_lambda_sync(
+        self, invocation_id: str, payload_json: str, timeout_sec: int = 15
+    ) -> None:
+        _ = timeout_sec
+        self.enqueued.append(("lambda_invoke", invocation_id))
+        process_lambda_invoke(invocation_id, payload_json, self.db, self.provisioner)
+
+    def enqueue_ecs_launch(self, service_id: str) -> None:
+        self.enqueued.append(("ecs_launch", service_id))
+        if self.auto_run:
+            process_ecs_launch_job(service_id, self.db, self.provisioner)
+
+    def enqueue_ecs_terminate(self, container_ids: list[str]) -> None:
+        self.enqueued.append(("ecs_terminate", ",".join(container_ids)))
+        if self.auto_run:
+            process_ecs_terminate_job(container_ids, self.provisioner)
+
+    def run_ssm_command(self, command_id: str) -> None:
+        self.enqueued.append(("ssm_command", command_id))
+        process_ssm_command_job(command_id, self.db, self.provisioner)
+
 
 class FakeStorageService:
     """In-memory stand-in for MinioStorageService during unit/integration tests."""
@@ -228,6 +394,15 @@ class FakeStorageService:
         if clean_key not in self.buckets[bucket]:
             raise ObjectNotFoundError(f"Object '{clean_key}' not found")
         del self.buckets[bucket][clean_key]
+
+    def presign_download_url(
+        self, user_id: uuid.UUID, key: str, expires_seconds: int = 3600
+    ) -> str:
+        clean_key = validate_object_key(key)
+        bucket, _ = self.ensure_bucket(user_id)
+        if clean_key not in self.buckets[bucket]:
+            raise ObjectNotFoundError(f"Object '{clean_key}' not found")
+        return f"http://minio:9000/{bucket}/{clean_key}?X-Amz-Expires={expires_seconds}"
 
 
 @pytest.fixture()
