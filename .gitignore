@@ -21,3 +21,8 @@ Thumbs.db
 # Local test artifacts
 test.db
 *.sqlite3
+
+# Frontend build & dependencies
+dashboard/node_modules/
+dashboard/dist/
+dashboard/*.tsbuildinfo

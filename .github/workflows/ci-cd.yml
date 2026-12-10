@@ -24,6 +24,19 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Build AWS Cloudscape frontend
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run build
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
