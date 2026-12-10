@@ -1,0 +1,48 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+export default defineConfig({
+  plugins: [react()],
+  base: "/static/",
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+  },
+  server: {
+    port: 5173,
+    proxy: {
+      "/auth": "http://127.0.0.1:8000",
+      "/instances": "http://127.0.0.1:8000",
+      "/jobs": "http://127.0.0.1:8000",
+      "/storage": "http://127.0.0.1:8000",
+      "/billing": "http://127.0.0.1:8000",
+      "/catalog": "http://127.0.0.1:8000",
+      "/aws-services": "http://127.0.0.1:8000",
+      "/vpc": "http://127.0.0.1:8000",
+      "/rds": "http://127.0.0.1:8000",
+      "/lambda": "http://127.0.0.1:8000",
+      "/cloudtrail": "http://127.0.0.1:8000",
+      "/cloudwatch": "http://127.0.0.1:8000",
+      "/dynamodb": "http://127.0.0.1:8000",
+      "/sqs": "http://127.0.0.1:8000",
+      "/sns": "http://127.0.0.1:8000",
+      "/step-functions": "http://127.0.0.1:8000",
+      "/eventbridge": "http://127.0.0.1:8000",
+      "/kms": "http://127.0.0.1:8000",
+      "/secrets": "http://127.0.0.1:8000",
+      "/apigw": "http://127.0.0.1:8000",
+      "/route53": "http://127.0.0.1:8000",
+      "/cloudfront": "http://127.0.0.1:8000",
+      "/containers": "http://127.0.0.1:8000",
+      "/cloudformation": "http://127.0.0.1:8000",
+      "/ssm": "http://127.0.0.1:8000",
+      "/bedrock": "http://127.0.0.1:8000",
+      "/platform": "http://127.0.0.1:8000",
+      "/healthz": "http://127.0.0.1:8000",
+      "/readyz": "http://127.0.0.1:8000",
+      "/metrics": "http://127.0.0.1:8000",
+      "/docs": "http://127.0.0.1:8000",
+      "/openapi.json": "http://127.0.0.1:8000",
+    },
+  },
+});
