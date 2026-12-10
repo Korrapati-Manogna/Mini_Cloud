@@ -9,7 +9,7 @@ Why per-user buckets:
 import io
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from minio import Minio
@@ -54,6 +54,10 @@ class StorageBackend(Protocol):
     def download_object(self, user_id: uuid.UUID, key: str) -> tuple[bytes, str]: ...
 
     def delete_object(self, user_id: uuid.UUID, key: str) -> None: ...
+
+    def presign_download_url(
+        self, user_id: uuid.UUID, key: str, expires_seconds: int = 3600
+    ) -> str: ...
 
 
 def validate_object_key(raw_key: str) -> str:
@@ -188,6 +192,27 @@ class MinioStorageService:
             if exc.code in ("NoSuchKey", "NoSuchBucket"):
                 raise ObjectNotFoundError(f"Object '{clean_key}' not found") from exc
             raise StorageError(f"Failed to delete object: {exc}") from exc
+        except Exception as exc:
+            raise StorageError(f"Object storage unavailable: {exc}") from exc
+
+    def presign_download_url(
+        self, user_id: uuid.UUID, key: str, expires_seconds: int = 3600
+    ) -> str:
+        """Generate a time-limited S3 presigned GET URL."""
+        clean_key = validate_object_key(key)
+        bucket, _ = self.ensure_bucket(user_id)
+        client = self._client()
+        try:
+            client.stat_object(bucket, clean_key)
+            return client.presigned_get_object(
+                bucket,
+                clean_key,
+                expires=timedelta(seconds=expires_seconds),
+            )
+        except S3Error as exc:
+            if exc.code in ("NoSuchKey", "NoSuchBucket"):
+                raise ObjectNotFoundError(f"Object '{clean_key}' not found") from exc
+            raise StorageError(f"Failed to presign object URL: {exc}") from exc
         except Exception as exc:
             raise StorageError(f"Object storage unavailable: {exc}") from exc
 

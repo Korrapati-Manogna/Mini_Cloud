@@ -18,7 +18,12 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    return get_settings().database_url
+    """Return the direct migration URL if configured, otherwise the primary database URL."""
+    override_url = config.get_main_option("sqlalchemy.url")
+    if override_url:
+        return override_url
+    settings = get_settings()
+    return settings.direct_database_url or settings.database_url
 
 
 def run_migrations_offline() -> None:

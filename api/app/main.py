@@ -15,10 +15,22 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db, get_read_db
-from app.routers import auth, billing, instances, jobs, storage
+from app.database import SessionLocal, get_db, get_read_db
+from app.routers import (
+    auth,
+    aws_engines_app,
+    aws_engines_infra,
+    aws_services,
+    aws_suite,
+    billing,
+    instances,
+    jobs,
+    platform,
+    storage,
+)
 from app.schemas import ErrorResponse
 from app.services.cache_service import CacheBackend, get_cache
+from app.services.catalog import ensure_catalog_seeded
 from app.services.job_queue import warm_up_job_queue
 from app.services.metrics import record_http_metric, render_prometheus_metrics
 
@@ -33,11 +45,16 @@ logger = logging.getLogger("minicloud.api")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Warm up broker connection pool on startup so first async dispatch is fast."""
+    """Warm up broker and ensure primary DB catalog is seeded on startup."""
     try:
         warm_up_job_queue()
     except Exception as exc:
         logger.warning("Broker warmup skipped: %s", exc)
+    try:
+        with SessionLocal() as seed_db:
+            ensure_catalog_seeded(seed_db)
+    except Exception as exc:
+        logger.warning("Startup catalog seed skipped: %s", exc)
     yield
 
 
@@ -153,12 +170,29 @@ app.include_router(instances.router)
 app.include_router(jobs.router)
 app.include_router(storage.router)
 app.include_router(billing.router)
+app.include_router(platform.router)
+app.include_router(aws_services.router)
+app.include_router(aws_suite.router)
+app.include_router(aws_engines_app.router)
+app.include_router(aws_engines_infra.router)
 
-# Serve the minimal dashboard directly from FastAPI so every API replica is identical.
-_dashboard_path = Path(settings.dashboard_dir)
+# Serve the Cloudscape React dashboard build (dist/) directly from FastAPI.
+_dashboard_root = Path(settings.dashboard_dir)
+_dashboard_dist = _dashboard_root / "dist"
+_dashboard_path = _dashboard_dist if (_dashboard_dist / "index.html").is_file() else _dashboard_root
 if _dashboard_path.is_dir():
     app.mount("/static", StaticFiles(directory=str(_dashboard_path)), name="dashboard-static")
 
     @app.get("/", include_in_schema=False)
     def serve_dashboard() -> FileResponse:
         return FileResponse(str(_dashboard_path / "index.html"))
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def serve_favicon() -> Response:
+        for candidate in (
+            _dashboard_path / "favicon.ico",
+            _dashboard_root / "public" / "favicon.ico",
+        ):
+            if candidate.is_file():
+                return FileResponse(str(candidate), media_type="image/x-icon")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)

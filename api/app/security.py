@@ -15,11 +15,12 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_read_db
-from app.models import User
+from app.database import get_db, get_read_db
+from app.models import IamAccessKey, User
 from app.services.rate_limiter import RateLimiterBackend, enforce_rate_limit, get_rate_limiter
 
 # OWASP-recommended Argon2id parameters (19 MiB, 2 iterations) balance strong
@@ -108,25 +109,45 @@ def get_current_user(
     response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     db: Session = Depends(get_read_db),
+    write_db: Session = Depends(get_db),
     limiter: RateLimiterBackend = Depends(get_rate_limiter),
 ) -> User:
-    """Resolve the authenticated user and enforce per-user Redis rate limiting."""
-    if credentials is None or not credentials.credentials:
+    """Resolve authenticated user via Bearer JWT or X-API-Key and enforce rate limiting."""
+    api_key_header = request.headers.get("X-API-Key", "").strip()
+    user: User | None = None
+
+    if credentials is not None and credentials.credentials:
+        payload = decode_token(credentials.credentials, expected_type="access")
+        try:
+            user_id = uuid.UUID(payload["sub"])
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Malformed token subject",
+            ) from exc
+        user = db.get(User, user_id)
+    elif api_key_header and ":" in api_key_header:
+        key_id, secret = api_key_header.split(":", 1)
+        key_row = write_db.scalar(
+            select(IamAccessKey).where(
+                IamAccessKey.access_key_id == key_id.strip(),
+                IamAccessKey.is_active.is_(True),
+            )
+        )
+        if key_row is None or not verify_password(secret.strip(), key_row.secret_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid API access key",
+            )
+        key_row.last_used_at = datetime.now(UTC)
+        write_db.commit()
+        user = db.get(User, key_row.user_id)
+    else:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing bearer token",
+            detail="Missing bearer token or X-API-Key",
         )
 
-    payload = decode_token(credentials.credentials, expected_type="access")
-    try:
-        user_id = uuid.UUID(payload["sub"])
-    except (KeyError, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Malformed token subject",
-        ) from exc
-
-    user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

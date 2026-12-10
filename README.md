@@ -58,7 +58,7 @@ kubectl kustomize deploy/k8s
    ```bash
    cp .env.example .env
    ```
-2. Start the full multi-replica platform (runs migrations via one-shot `migrate` service):
+2. Start the full multi-replica platform (API replicas automatically serialize Alembic migrations on startup using a PostgreSQL advisory lock):
    ```bash
    docker compose up --build
    ```

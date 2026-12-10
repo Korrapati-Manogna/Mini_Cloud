@@ -1,0 +1,1127 @@
+/* AWS-inspired public website, animations, architecture flow, and Cloudscape polish */
+
+:root {
+  --aws-obsidian: #0f141a;
+  --aws-header-alt: #161d26;
+  --aws-squid-ink: #0f141a;
+  --aws-deep-navy: #161e2d;
+  --aws-blue: #0972d3;
+  --aws-blue-hover: #033160;
+  --aws-orange: #ff9900;
+  --aws-orange-hover: #ec7211;
+  --aws-canvas: #f6f6f9;
+  --aws-surface: #ffffff;
+  --aws-border: #dedee3;
+  --aws-text: #0f141a;
+  --aws-muted: #5f6b7a;
+  --aws-teal: #0972d3;
+}
+
+body {
+  margin: 0;
+  font-family: "Amazon Ember", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Cloudscape Visual Refresh TopNavigation obsidian skin & subtle structural polish */
+#aws-top-nav > header,
+#aws-top-nav [class*="awsui_top-navigation"] {
+  background-color: #0f141a !important;
+  border-bottom: 1px solid #26313f !important;
+}
+
+@keyframes awsFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes awsPacketFlow {
+  0% {
+    transform: translateX(0);
+    opacity: 0.2;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(32px);
+    opacity: 0.2;
+  }
+}
+
+@keyframes awsPulseRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 153, 0, 0.4);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(255, 153, 0, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 153, 0, 0);
+  }
+}
+
+/* Public AWS-style Navigation */
+.aws-public-page,
+.aws-public-page *,
+.aws-public-page *::before,
+.aws-public-page *::after {
+  box-sizing: border-box;
+}
+
+.aws-public-page {
+  min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: var(--aws-canvas);
+  color: var(--aws-text);
+  display: flex;
+  flex-direction: column;
+}
+
+.aws-pub-nav {
+  background: var(--aws-squid-ink);
+  color: #ffffff;
+  border-bottom: 1px solid #354150;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.aws-pub-nav-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0.7rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.aws-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-decoration: none;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.aws-brand-mark {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1;
+}
+
+.aws-brand-text {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.aws-brand-smile {
+  width: 44px;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--aws-orange) 0%, #ffb84d 100%);
+}
+
+.aws-pub-links {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.aws-public-page .aws-pub-nav .aws-brand {
+  color: #ffffff;
+}
+
+.aws-public-page .aws-pub-nav .aws-brand-text {
+  color: #ffffff;
+}
+
+.aws-public-page .aws-pub-link {
+  color: #e2e8f0;
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: color 0.15s ease;
+}
+
+.aws-public-page .aws-pub-link:hover {
+  color: #ffffff;
+}
+
+.aws-pub-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.aws-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 20px;
+  font-weight: 700;
+  font-size: 0.875rem;
+  padding: 0.55rem 1.25rem;
+  cursor: pointer;
+  border: 1px solid transparent;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.aws-btn:active {
+  transform: translateY(1px);
+}
+
+.aws-public-page .aws-btn-orange {
+  background: var(--aws-orange);
+  color: #16191f;
+}
+
+.aws-public-page .aws-btn-orange:hover {
+  background: var(--aws-orange-hover);
+  color: #16191f;
+}
+
+.aws-public-page .aws-btn-outline-light {
+  background: transparent;
+  color: #ffffff;
+  border-color: #aab7b8;
+}
+
+.aws-public-page .aws-btn-outline-light:hover {
+  border-color: #ffffff;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Hero Banner */
+.aws-hero {
+  background:
+    radial-gradient(circle at 75% 20%, rgba(110, 64, 201, 0.28) 0%, transparent 45%),
+    radial-gradient(circle at 20% 80%, rgba(9, 114, 211, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 88% 82%, rgba(255, 153, 0, 0.16) 0%, transparent 40%),
+    linear-gradient(135deg, #0f141a 0%, #161d26 60%, #101926 100%);
+  color: #ffffff;
+  padding: 4rem 1.5rem 4.25rem;
+  border-bottom: 1px solid #26313f;
+  overflow: hidden;
+}
+
+.aws-hero-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 2.5rem;
+  align-items: center;
+  animation: awsFadeUp 0.55s ease-out both;
+}
+
+.aws-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--aws-orange);
+  margin-bottom: 0.75rem;
+}
+
+.aws-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--aws-orange);
+  animation: awsPulseRing 2.4s infinite;
+}
+
+.aws-public-page .aws-hero h1 {
+  font-size: clamp(2rem, 3.4vw, 2.9rem);
+  line-height: 1.14;
+  margin: 0 0 1rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.aws-public-page .aws-hero p {
+  font-size: 1.03rem;
+  line-height: 1.6;
+  color: #e2e8f0;
+  margin: 0 0 1.6rem;
+  max-width: 620px;
+}
+
+.aws-hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+
+.aws-hero-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.aws-public-page .aws-hero-meta-pill {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.78rem;
+  color: #f8fafc;
+}
+
+.aws-hero-art-card {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+  background: #101826;
+}
+
+.aws-hero-art-img {
+  width: 100%;
+  display: block;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: right center;
+}
+
+.aws-hero-art-caption {
+  padding: 0.85rem 1.1rem;
+  background: rgba(15, 23, 42, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.aws-public-page .aws-hero-stat-val {
+  font-size: clamp(0.9rem, 1.25vw, 1.05rem);
+  font-weight: 800;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.aws-public-page .aws-hero-stat-label {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+}
+
+/* Sections & Interactive Category Tabs */
+.aws-section {
+  max-width: 1280px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 3.25rem 1.5rem;
+}
+
+.aws-section-header {
+  margin-bottom: 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.aws-section-header h2 {
+  font-size: 1.75rem;
+  margin: 0 0 0.35rem;
+  color: var(--aws-text);
+}
+
+.aws-section-header p {
+  margin: 0;
+  color: var(--aws-muted);
+  font-size: 0.98rem;
+}
+
+.aws-cat-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+}
+
+.aws-cat-tab {
+  background: #ffffff;
+  border: 1px solid var(--aws-border);
+  border-radius: 999px;
+  padding: 0.45rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--aws-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.aws-cat-tab:hover {
+  border-color: var(--aws-squid-ink);
+  color: var(--aws-text);
+}
+
+.aws-cat-tab.active {
+  background: var(--aws-squid-ink);
+  border-color: var(--aws-squid-ink);
+  color: #ffffff;
+}
+
+.aws-services-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.25rem;
+}
+
+.aws-service-card {
+  background: var(--aws-surface);
+  border: 1px solid var(--aws-border);
+  border-radius: 8px;
+  padding: 1.35rem 1.45rem;
+  box-shadow: 0 1px 2px rgba(0, 28, 36, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.aws-service-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(0, 28, 36, 0.1);
+  border-color: #879596;
+}
+
+.aws-service-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.aws-service-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #0972d3;
+  background: #f2f8fd;
+  border: 1px solid #b8d9f8;
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+}
+
+.aws-service-card h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--aws-text);
+}
+
+.aws-service-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--aws-muted);
+  line-height: 1.55;
+}
+
+/* Interactive Animated Architecture Diagram */
+.aws-arch-box {
+  background: #ffffff;
+  border: 1px solid var(--aws-border);
+  border-radius: 10px;
+  padding: 1.5rem;
+  box-shadow: 0 2px 6px rgba(0, 28, 36, 0.06);
+}
+
+.aws-arch-flow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.35rem;
+  padding-bottom: 0.5rem;
+}
+
+.aws-arch-step {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.aws-arch-node {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.7rem 0.9rem;
+  background: #fafafa;
+  border: 1px solid #d5dbdb;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.16s ease;
+}
+
+.aws-arch-node:hover {
+  border-color: var(--aws-squid-ink);
+  background: #ffffff;
+}
+
+.aws-arch-node.active {
+  border-color: var(--aws-orange);
+  background: #fff9f0;
+  box-shadow: 0 0 0 2px rgba(255, 153, 0, 0.22);
+}
+
+.aws-arch-node-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.82rem;
+  color: var(--aws-text);
+}
+
+.aws-arch-node-text span {
+  font-size: 0.72rem;
+  color: var(--aws-muted);
+}
+
+.aws-arch-connector {
+  display: flex;
+  align-items: center;
+}
+
+.aws-arch-packet {
+  animation: awsPacketFlow 1.8s linear infinite;
+}
+
+.aws-arch-detail {
+  margin-top: 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: 8px;
+  background: #f7f9fa;
+  border: 1px solid #eaeded;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+/* Pricing & Architecture Strip */
+.aws-white-band {
+  background: #ffffff;
+  border-top: 1px solid var(--aws-border);
+  border-bottom: 1px solid var(--aws-border);
+}
+
+.aws-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.25rem;
+}
+
+.aws-price-card {
+  background: #fafafa;
+  border: 1px solid var(--aws-border);
+  border-top: 4px solid var(--aws-squid-ink);
+  border-radius: 8px;
+  padding: 1.35rem;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.aws-price-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(0, 28, 36, 0.08);
+}
+
+.aws-price-card.featured {
+  border-top-color: var(--aws-orange);
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 28, 36, 0.08);
+}
+
+.aws-price-amount {
+  font-size: 1.85rem;
+  font-weight: 800;
+  margin: 0.5rem 0;
+  color: var(--aws-text);
+}
+
+.aws-price-amount span {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--aws-muted);
+}
+
+.aws-spec-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.85rem 0 0;
+  font-size: 0.9rem;
+  color: var(--aws-muted);
+}
+
+.aws-spec-list li {
+  padding: 0.3rem 0;
+  border-top: 1px solid #eaeded;
+}
+
+.aws-public-page .aws-footer {
+  margin-top: auto;
+  background: var(--aws-deep-navy);
+  color: #cbd5e1;
+  padding: 2rem 1.5rem;
+  font-size: 0.85rem;
+}
+
+.aws-public-page .aws-footer strong {
+  color: #ffffff;
+}
+
+.aws-public-page .aws-footer-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.aws-public-page .aws-footer a {
+  color: #e2e8f0;
+  text-decoration: none;
+}
+
+.aws-public-page .aws-footer a:hover {
+  color: var(--aws-orange);
+}
+
+/* AWS Sign-In Page */
+.aws-auth-shell {
+  min-height: 100vh;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+.aws-auth-header {
+  background: var(--aws-squid-ink);
+  padding: 0.85rem 2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.aws-auth-body {
+  flex: 1;
+  max-width: 1040px;
+  width: 100%;
+  margin: 2.5rem auto;
+  padding: 0 1.5rem;
+  display: grid;
+  grid-template-columns: minmax(320px, 430px) 1fr;
+  gap: 3rem;
+  align-items: start;
+}
+
+.aws-auth-box {
+  background: #ffffff;
+  border: 1px solid #d5dbdb;
+  border-radius: 8px;
+  padding: 1.75rem;
+  box-shadow: 0 2px 8px rgba(0, 28, 36, 0.08);
+  animation: awsFadeUp 0.35s ease-out both;
+}
+
+.aws-auth-promo {
+  background: #f7f9fa;
+  border: 1px solid #eaeded;
+  border-radius: 8px;
+  padding: 1.75rem;
+  animation: awsFadeUp 0.45s ease-out both;
+}
+
+/* Console Recently Visited Bar */
+.aws-recent-services {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.aws-recent-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid rgba(135, 149, 150, 0.35);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.aws-recent-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--aws-orange);
+}
+
+.aws-nowrap-btn button,
+.aws-nowrap-btn span {
+  white-space: nowrap !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+}
+
+@media (max-width: 900px) {
+  .aws-hero-inner,
+  .aws-auth-body {
+    grid-template-columns: 1fr;
+  }
+  .aws-pub-links {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aws-hero-inner,
+  .aws-auth-box,
+  .aws-auth-promo,
+  .aws-arch-packet,
+  .aws-live-dot {
+    animation: none !important;
+  }
+  .aws-service-card,
+  .aws-price-card,
+  .aws-recent-tile,
+  .aws-btn {
+    transition: none !important;
+  }
+}
+
+/* ========== Modern AWS Console Favorites Bar & Services Mega-Menu ========== */
+.aws-favorites-bar {
+  background: #161d26;
+  color: #d1d5db;
+  border-bottom: 1px solid #26313f;
+  padding: 0 1rem;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+  position: relative;
+  z-index: 1001;
+}
+
+.aws-favorites-scroll {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.aws-favorites-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.aws-fav-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #232f3e;
+  color: #ffffff;
+  border: 1px solid #354150;
+  border-radius: 6px;
+  padding: 0.22rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aws-fav-trigger:hover,
+.aws-fav-trigger.open {
+  background: #0972d3;
+  border-color: #0972d3;
+}
+
+.aws-fav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: transparent;
+  color: #d1d5db;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.aws-fav-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.aws-fav-chip.active {
+  background: rgba(9, 114, 211, 0.24);
+  border-color: rgba(9, 114, 211, 0.55);
+  color: #ffffff;
+}
+
+.aws-uxc-acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  color: #aab7b8;
+  white-space: nowrap;
+}
+
+.aws-uxc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff9900;
+  box-shadow: 0 0 0 2px rgba(255, 153, 0, 0.24);
+}
+
+.aws-mega-backdrop {
+  position: fixed;
+  inset: 0;
+  top: 84px;
+  background: rgba(9, 13, 18, 0.55);
+  z-index: 1050;
+  backdrop-filter: blur(2px);
+}
+
+.aws-mega-panel {
+  max-width: 1320px;
+  margin: 0 auto;
+  background: #0f141a;
+  color: #e9ebed;
+  border: 1px solid #2a3644;
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  max-height: 76vh;
+  overflow: hidden;
+  animation: awsFadeUp 0.16s ease-out both;
+}
+
+.aws-mega-cats {
+  background: #161d26;
+  border-right: 1px solid #26313f;
+  padding: 0.75rem 0.5rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aws-mega-cat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  padding: 0.48rem 0.7rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #d1d5db;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.aws-mega-cat-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.aws-mega-cat-btn.active {
+  background: #0972d3;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.aws-mega-main {
+  padding: 1rem 1.25rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.aws-mega-search-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.aws-mega-search-input {
+  flex: 1;
+  background: #161d26;
+  color: #ffffff;
+  border: 1px solid #354150;
+  border-radius: 8px;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.88rem;
+  outline: none;
+}
+
+.aws-mega-search-input:focus {
+  border-color: #539fe5;
+}
+
+.aws-mega-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 0.65rem;
+}
+
+.aws-mega-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid #26313f;
+  background: #161d26;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.aws-mega-card:hover {
+  border-color: #539fe5;
+  background: #1b2532;
+}
+
+.aws-star-btn {
+  background: transparent;
+  border: none;
+  color: #687078;
+  cursor: pointer;
+  padding: 0.15rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.aws-star-btn.starred {
+  color: #ff9900;
+}
+
+/* ========== Bottom Persistent AWS Console Toolbar & CloudShell ========== */
+.aws-console-wrap {
+  padding-bottom: 36px;
+}
+
+.aws-bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34px;
+  background: #0f141a;
+  color: #d1d5db;
+  border-top: 1px solid #26313f;
+  padding: 0 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  z-index: 1010;
+}
+
+.aws-bottom-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: transparent;
+  color: #e9ebed;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aws-bottom-btn:hover,
+.aws-bottom-btn.active {
+  background: #232f3e;
+  border-color: #539fe5;
+  color: #ffffff;
+}
+
+.aws-cloudshell-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 34px;
+  height: 320px;
+  background: #0b0f14;
+  color: #e6edf3;
+  border-top: 2px solid #0972d3;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
+  z-index: 1009;
+  display: flex;
+  flex-direction: column;
+}
+
+.aws-cloudshell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 1rem;
+  background: #161d26;
+  border-bottom: 1px solid #26313f;
+  font-size: 0.82rem;
+}
+
+.aws-cloudshell-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.aws-cloudshell-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 1rem;
+  background: #11171f;
+  border-top: 1px solid #26313f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.aws-cloudshell-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.84rem;
+  outline: none;
+}
+
+/* ========== aws.amazon.com Interactive 22-Category Explorer ========== */
+.aws-explorer-shell {
+  margin-top: 2.5rem;
+  background: #ffffff;
+  border: 1px solid #dedee3;
+  border-radius: 14px;
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  overflow: hidden;
+}
+
+.aws-explorer-rail {
+  background: #f6f6f9;
+  border-right: 1px solid #dedee3;
+  padding: 0.75rem;
+  max-height: 520px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aws-explorer-cat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #16191f;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aws-explorer-cat:hover {
+  background: #e9ebed;
+}
+
+.aws-explorer-cat.active {
+  background: #0f141a;
+  color: #ffffff;
+}
+
+.aws-explorer-content {
+  padding: 1.25rem;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+/* ========== signin.aws.amazon.com Root / IAM Role Selector ========== */
+.aws-role-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.aws-role-card {
+  border: 1.5px solid #d5dbdb;
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  background: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.aws-role-card.active {
+  border-color: #0972d3;
+  background: #f2f8fd;
+}
+
+@media (max-width: 900px) {
+  .aws-mega-panel,
+  .aws-explorer-shell {
+    grid-template-columns: 1fr;
+  }
+  .aws-uxc-acct {
+    display: none;
+  }
+}

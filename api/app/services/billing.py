@@ -16,10 +16,12 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import UsageRecord
 from app.schemas import BillingReportResponse, InstanceUsageSummary
+from app.services.catalog import get_hourly_rates_map
 
-# Hourly price table (USD per hour) by instance type.
+# Fallback rate table if a historical usage record references a removed type.
 HOURLY_RATES_USD: dict[str, float] = {
     "small": 0.02,
     "medium": 0.05,
@@ -68,6 +70,10 @@ def compute_monthly_billing(
     month_label, period_start, period_end = parse_billing_month(month, now=current_time)
     effective_end_cap = min(period_end, current_time)
 
+    # Resolve hourly rates dynamically from DB catalog (merged over legacy fallback).
+    hourly_rates = {**HOURLY_RATES_USD, **get_hourly_rates_map(db)}
+    settings = get_settings()
+
     stmt = (
         select(UsageRecord)
         .where(
@@ -90,7 +96,7 @@ def compute_monthly_billing(
             continue
 
         seconds = (overlap_end - overlap_start).total_seconds()
-        rate = HOURLY_RATES_USD.get(rec.instance_type, 0.0)
+        rate = hourly_rates.get(rec.instance_type, 0.0)
         entry = by_instance_acc.setdefault(
             rec.instance_id,
             {
@@ -130,7 +136,8 @@ def compute_monthly_billing(
 
     return BillingReportResponse(
         month=month_label,
-        hourly_rates=HOURLY_RATES_USD,
+        currency=settings.currency,
+        hourly_rates=hourly_rates,
         total_seconds=round(total_seconds, 3),
         total_cost_usd=round(total_cost, 6),
         by_type=by_type,
